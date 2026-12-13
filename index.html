@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通溫斯坦階段分析 (Weinstein Stage Analysis) — 互動演示</title>
+  <title>港股通溫斯坦階段分析 (Weinstein Stage Analysis) — 總覽掃描儀表板</title>
   <style>
     :root {
       --bg-main: #131722;
@@ -32,15 +32,16 @@
     }
 
     header {
-      height: 54px;
+      min-height: 54px;
       background: var(--bg-panel);
       border-bottom: 1px solid var(--border);
-      padding: 0 20px;
+      padding: 8px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       flex-shrink: 0;
-      gap: 12px;
+      gap: 10px;
     }
 
     .brand {
@@ -64,7 +65,8 @@
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
     }
 
     select.ticker-select {
@@ -97,6 +99,13 @@
       color: #fff;
     }
     button.primary:hover { background: #1e53e5; }
+    button.csv-btn {
+      background: #1b5e20;
+      border-color: #2e7d32;
+      color: #fff;
+      font-weight: 500;
+    }
+    button.csv-btn:hover { background: #2e7d32; }
 
     .workspace {
       flex: 1;
@@ -114,6 +123,126 @@
       display: flex;
       flex-direction: column;
       gap: 16px;
+    }
+
+    .main-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    /* 港股通階段總覽表 */
+    .overview-panel {
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+
+    .overview-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 16px;
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border);
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .overview-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .overview-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+
+    .overview-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .filter-btn {
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: 3px;
+      background: var(--bg-main);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .filter-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .overview-table-wrap {
+      max-height: 195px;
+      overflow-y: auto;
+      overflow-x: auto;
+    }
+
+    .overview-panel.collapsed .overview-table-wrap {
+      display: none;
+    }
+
+    table.overview-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      text-align: left;
+    }
+
+    table.overview-table th {
+      position: sticky;
+      top: 0;
+      background: #232733;
+      color: var(--text-muted);
+      font-weight: 600;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      z-index: 2;
+    }
+
+    table.overview-table td {
+      padding: 7px 12px;
+      border-bottom: 1px solid rgba(54, 58, 69, 0.5);
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    table.overview-table td.name-cell {
+      font-family: inherit;
+      font-weight: 500;
+      color: #fff;
+    }
+
+    table.overview-table tbody tr {
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+
+    table.overview-table tbody tr:hover {
+      background: rgba(41, 98, 255, 0.12);
+    }
+
+    table.overview-table tbody tr.selected {
+      background: rgba(41, 98, 255, 0.24);
     }
 
     .stock-card {
@@ -134,6 +263,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
     }
 
     .sector-tag {
@@ -142,11 +272,13 @@
       border-radius: 3px;
       background: #2a2e39;
       color: #9db2ce;
+      white-space: nowrap;
     }
 
     .stock-card-note {
       color: var(--text-muted);
       line-height: 1.45;
+      word-break: break-all;
     }
 
     .section-title {
@@ -235,6 +367,7 @@
       position: relative;
       background: var(--bg-main);
       overflow: hidden;
+      min-height: 260px;
     }
 
     canvas {
@@ -243,6 +376,25 @@
       height: 100%;
       cursor: crosshair;
     }
+
+    .drop-overlay {
+      position: absolute;
+      inset: 12px;
+      background: rgba(19, 23, 34, 0.88);
+      border: 2px dashed var(--accent);
+      border-radius: 10px;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .drop-overlay.active { display: flex; }
+    .drop-overlay h3 { color: #fff; font-size: 18px; }
+    .drop-overlay p { color: var(--text-muted); font-size: 13px; }
 
     .tv-dashboard {
       position: absolute;
@@ -283,9 +435,12 @@
     }
 
     .stage-pill {
-      padding: 2px 6px;
+      padding: 2px 7px;
       border-radius: 3px;
       font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-block;
     }
 
     .ohlc-bar {
@@ -299,14 +454,15 @@
       flex-wrap: wrap;
       gap: 12px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      max-width: calc(100% - 330px);
     }
 
     .ohlc-bar span b { color: var(--text-main); font-weight: 500; }
 
     @media (max-width: 820px) {
       .workspace { flex-direction: column-reverse; }
-      .sidebar { width: 100%; height: 250px; border-right: none; border-top: 1px solid var(--border); }
-      .tv-dashboard { right: 12px; width: 215px; }
+      .sidebar { width: 100%; height: 220px; border-right: none; border-top: 1px solid var(--border); }
+      .tv-dashboard { right: 12px; width: 210px; }
     }
   </style>
 </head>
@@ -315,27 +471,14 @@
 <header>
   <div class="brand">
     <span>港股通溫斯坦階段分析</span>
-    <span class="badge">週線實戰參數版</span>
+    <span class="badge">總覽掃描儀表板</span>
   </div>
   <div class="header-actions">
-    <select id="stockSelect" class="ticker-select" title="選擇港股通標的">
-      <optgroup label="高息藍籌 / 中特估 (低波動)">
-        <option value="0883.HK">0883.HK 中國海洋石油</option>
-        <option value="0941.HK">0941.HK 中國移動</option>
-        <option value="2800.HK">2800.HK 盈富基金</option>
-      </optgroup>
-      <optgroup label="大型科技 / 互聯網 (中波動)">
-        <option value="0700.HK" selected>0700.HK 騰訊控股</option>
-        <option value="3690.HK">3690.HK 美團-W</option>
-        <option value="9988.HK">9988.HK 阿里巴巴-W</option>
-      </optgroup>
-      <optgroup label="高波動成長 / 資源">
-        <option value="1810.HK">1810.HK 小米集團-W</option>
-        <option value="2899.HK">2899.HK 紫金礦業</option>
-      </optgroup>
-    </select>
+    <select id="stockSelect" class="ticker-select" title="選擇港股通標的"></select>
+    <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none" />
+    <button class="csv-btn" id="btnImportCsv">📂 匯入 CSV</button>
     <button class="primary" id="btnRegen">重新模擬走勢</button>
-    <button id="btnReset">恢復標的預設</button>
+    <button id="btnReset">恢復預設</button>
   </div>
 </header>
 
@@ -347,7 +490,7 @@
         <span class="sector-tag" id="cardSector">大型科技</span>
       </div>
       <div class="stock-card-note" id="cardNote">
-        建議參數：30 週 EMA + 5.5% 帶寬。減少轉折滯後並過濾區間震盪。
+        點擊上方總覽表即可切換標的，或拖曳 CSV 歷史數據至圖表。
       </div>
     </div>
 
@@ -384,8 +527,12 @@
     </div>
 
     <div>
-      <div class="section-title">顯示設定</div>
+      <div class="section-title">顯示與數據設定</div>
       <div class="control-group">
+        <label class="toggle" title="匯入日線 CSV 時，自動將每週 K 線合併為週線">
+          <span>CSV 自動合併為週線 (W)</span>
+          <input type="checkbox" id="resampleWeekly" checked />
+        </label>
         <label class="toggle">
           <span>K 線階段染色</span>
           <input type="checkbox" id="showColorBars" checked />
@@ -420,144 +567,117 @@
     </div>
   </aside>
 
-  <main class="chart-wrap" id="chartWrap">
-    <canvas id="chartCanvas"></canvas>
+  <div class="main-col">
+    <!-- 港股通階段總覽表 -->
+    <section class="overview-panel" id="overviewPanel">
+      <div class="overview-header">
+        <div class="overview-title">
+          <span>港股通階段總覽表</span>
+          <span class="overview-meta" id="overviewMeta">載入中...</span>
+        </div>
+        <div class="overview-controls">
+          <button class="filter-btn active" data-stage="all">全部</button>
+          <button class="filter-btn" data-stage="1">S1 築底</button>
+          <button class="filter-btn" data-stage="2">S2 上漲</button>
+          <button class="filter-btn" data-stage="3">S3 派發</button>
+          <button class="filter-btn" data-stage="4">S4 下跌</button>
+          <button id="btnToggleOverview">收合 ▲</button>
+        </div>
+      </div>
+      <div class="overview-table-wrap">
+        <table class="overview-table">
+          <thead>
+            <tr>
+              <th>代碼 / 名稱</th>
+              <th>板塊</th>
+              <th>最新收盤</th>
+              <th>當前階段</th>
+              <th>均線方向</th>
+              <th>價格偏離度</th>
+              <th>週量比 (vs 4週)</th>
+              <th>套用參數</th>
+            </tr>
+          </thead>
+          <tbody id="overviewTbody"></tbody>
+        </table>
+      </div>
+    </section>
 
-    <div class="ohlc-bar" id="ohlcBar"></div>
+    <!-- 主 K 線圖表 -->
+    <main class="chart-wrap" id="chartWrap">
+      <canvas id="chartCanvas"></canvas>
 
-    <div class="tv-dashboard" id="tvDashboard">
-      <div class="tv-dash-header" id="dashHeader">0700.HK (W · 30EMA)</div>
-      <div class="tv-dash-row">
-        <span class="tv-dash-label">當前階段</span>
-        <span class="tv-dash-val stage-pill" id="dashStage">-</span>
+      <div class="drop-overlay" id="dropOverlay">
+        <h3>放開滑鼠以載入 CSV 歷史數據</h3>
+        <p>支援富途牛牛 (Futu) 及 Yahoo Finance 匯出的港股日線 / 週線 CSV 檔案</p>
       </div>
-      <div class="tv-dash-row">
-        <span class="tv-dash-label">均線方向</span>
-        <span class="tv-dash-val" id="dashDir">-</span>
+
+      <div class="ohlc-bar" id="ohlcBar"></div>
+
+      <div class="tv-dashboard" id="tvDashboard">
+        <div class="tv-dash-header" id="dashHeader">0700.HK (W · 30EMA)</div>
+        <div class="tv-dash-row">
+          <span class="tv-dash-label">當前階段</span>
+          <span class="tv-dash-val stage-pill" id="dashStage">-</span>
+        </div>
+        <div class="tv-dash-row">
+          <span class="tv-dash-label">均線方向</span>
+          <span class="tv-dash-val" id="dashDir">-</span>
+        </div>
+        <div class="tv-dash-row">
+          <span class="tv-dash-label">價格偏離度</span>
+          <span class="tv-dash-val" id="dashDev">-</span>
+        </div>
+        <div class="tv-dash-row">
+          <span class="tv-dash-label">量比 (vs 4期)</span>
+          <span class="tv-dash-val" id="dashVol">-</span>
+        </div>
       </div>
-      <div class="tv-dash-row">
-        <span class="tv-dash-label">價格偏離度</span>
-        <span class="tv-dash-val" id="dashDev">-</span>
-      </div>
-      <div class="tv-dash-row">
-        <span class="tv-dash-label">週量比 (vs 4週)</span>
-        <span class="tv-dash-val" id="dashVol">-</span>
-      </div>
-    </div>
-  </main>
+    </main>
+  </div>
 </div>
 
 <script>
   const STOCK_PRESETS = {
-    "0883.HK": {
-      name: "中國海洋石油", sector: "高息藍籌", basePrice: 18.5, vol: 0.022,
-      maType: "SMA", maLen: 30, bandPct: 4.0,
-      note: "趨勢平穩、波動率偏低，適合使用 30 週 SMA 與 4.0% 較窄帶寬。"
-    },
-    "0941.HK": {
-      name: "中國移動", sector: "高息藍籌", basePrice: 72.0, vol: 0.018,
-      maType: "SMA", maLen: 30, bandPct: 3.5,
-      note: "典型防守型中特估標的，3.5% 帶寬可及早捕捉階段 2 啟動點。"
-    },
-    "2800.HK": {
-      name: "盈富基金", sector: "恒指 ETF", basePrice: 20.5, vol: 0.021,
-      maType: "SMA", maLen: 30, bandPct: 4.0,
-      note: "追蹤恒生指數走勢，適合用來判斷港股大盤整體所處溫斯坦階段。"
-    },
-    "0700.HK": {
-      name: "騰訊控股", sector: "大型科技", basePrice: 380.0, vol: 0.030,
-      maType: "EMA", maLen: 30, bandPct: 5.5,
-      note: "權重科技龍頭，使用 30 週 EMA + 5.5% 帶寬可平衡靈敏度與假突破。"
-    },
-    "3690.HK": {
-      name: "美團-W", sector: "大型科技", basePrice: 145.0, vol: 0.038,
-      maType: "EMA", maLen: 30, bandPct: 6.5,
-      note: "彈性高、單週波幅較大，建議放寬至 6.5% 帶寬過濾洗盤震盪。"
-    },
-    "9988.HK": {
-      name: "阿里巴巴-W", sector: "大型科技", basePrice: 88.0, vol: 0.033,
-      maType: "VWMA", maLen: 30, bandPct: 6.0,
-      note: "搭配成交量加權均線 (VWMA) 與 6.0% 帶寬，有助確認北水資金承接。"
-    },
-    "1810.HK": {
-      name: "小米集團-W", sector: "高波動成長", basePrice: 24.0, vol: 0.042,
-      maType: "EMA", maLen: 30, bandPct: 7.5,
-      note: "高 Beta 成長股，7.5% 帶寬可避免在主升浪回調時過早誤判為階段 3。"
-    },
-    "2899.HK": {
-      name: "紫金礦業", sector: "黃金資源", basePrice: 16.0, vol: 0.036,
-      maType: "EMA", maLen: 30, bandPct: 6.5,
-      note: "受金價與商品週期驅動，建議 30 週 EMA + 6.5% 帶寬並配合週量比觀察。"
-    }
+    "0883.HK": { name: "中國海洋石油", sector: "高息藍籌", basePrice: 18.5, vol: 0.022, maType: "SMA", maLen: 30, bandPct: 4.0, note: "趨勢平穩、波動率偏低，適合使用 30 週 SMA 與 4.0% 較窄帶寬。" },
+    "0941.HK": { name: "中國移動", sector: "高息藍籌", basePrice: 72.0, vol: 0.018, maType: "SMA", maLen: 30, bandPct: 3.5, note: "典型防守型中特估標的，3.5% 帶寬可及早捕捉階段 2 啟動點。" },
+    "2800.HK": { name: "盈富基金", sector: "恒指 ETF", basePrice: 20.5, vol: 0.021, maType: "SMA", maLen: 30, bandPct: 4.0, note: "追蹤恒生指數走勢，適合用來判斷港股大盤整體所處溫斯坦階段。" },
+    "0700.HK": { name: "騰訊控股", sector: "大型科技", basePrice: 380.0, vol: 0.030, maType: "EMA", maLen: 30, bandPct: 5.5, note: "權重科技龍頭，使用 30 週 EMA + 5.5% 帶寬可平衡靈敏度與假突破。" },
+    "3690.HK": { name: "美團-W", sector: "大型科技", basePrice: 145.0, vol: 0.038, maType: "EMA", maLen: 30, bandPct: 6.5, note: "彈性高、單週波幅較大，建議放寬至 6.5% 帶寬過濾洗盤震盪。" },
+    "9988.HK": { name: "阿里巴巴-W", sector: "大型科技", basePrice: 88.0, vol: 0.033, maType: "VWMA", maLen: 30, bandPct: 6.0, note: "搭配成交量加權均線 (VWMA) 與 6.0% 帶寬，有助確認北水資金承接。" },
+    "1810.HK": { name: "小米集團-W", sector: "高波動成長", basePrice: 24.0, vol: 0.042, maType: "EMA", maLen: 30, bandPct: 7.5, note: "高 Beta 成長股，7.5% 帶寬可避免在主升浪回調時過早誤判為階段 3。" },
+    "2899.HK": { name: "紫金礦業", sector: "黃金資源", basePrice: 16.0, vol: 0.036, maType: "EMA", maLen: 30, bandPct: 6.5, note: "受金價與商品週期驅動，建議 30 週 EMA + 6.5% 帶寬並配合週量比觀察。" }
   };
 
   const COLORS = { 1: "#90EE90", 2: "#008000", 3: "#FFA500", 4: "#FF0000" };
-  const STAGE_DESC = {
-    1: "階段 1 · 築底吸籌",
-    2: "階段 2 · 上漲趨勢",
-    3: "階段 3 · 頂部派發",
-    4: "階段 4 · 下跌趨勢",
-    0: "未確認"
-  };
+  const STAGE_DESC = { 1: "階段 1 · 築底", 2: "階段 2 · 上漲", 3: "階段 3 · 派發", 4: "階段 4 · 下跌", 0: "未確認" };
+
+  let stockDataMap = {};     // 儲存所有標的的 K 線（真實 JSON 或模擬數據）
+  let isRealData = false;
+  let lastUpdatedText = "";
+  let currentCode = "0700.HK";
+  let stageFilter = "all";
 
   let rawBars = [];
   let analyzed = [];
   let hoverIdx = -1;
+  let isCustomCsv = false;
+  let customTitle = "";
 
   const canvas = document.getElementById("chartCanvas");
   const ctx = canvas.getContext("2d");
   const wrap = document.getElementById("chartWrap");
+  const dropOverlay = document.getElementById("dropOverlay");
 
-  function getCurrentPreset() {
-    const code = document.getElementById("stockSelect").value;
-    return { code, ...STOCK_PRESETS[code] };
+  function getPreset(code) {
+    return STOCK_PRESETS[code] || {
+      name: code, sector: "港股通", basePrice: 50, vol: 0.03,
+      maType: "EMA", maLen: 30, bandPct: 5.0,
+      note: "使用預設溫斯坦參數（30 週 EMA + 5.0% 帶寬）。"
+    };
   }
 
-  // 生成貼合標的價位與波動率特徵的模擬週線 OHLCV 數據
-  function generateStockCycle(preset, count = 150) {
-    const bars = [];
-    let price = preset.basePrice * (0.85 + Math.random() * 0.2);
-    const phaseLen = Math.floor(count / 5);
-    const baseVol = 10000000;
-
-    for (let i = 0; i < count; i++) {
-      let drift = 0;
-      let volMult = 1.0;
-      let volSpike = 0.8 + Math.random() * 0.5;
-
-      if (i < phaseLen) {
-        drift = Math.sin(i * 0.25) * 0.004;
-        volMult = 0.85;
-      } else if (i < phaseLen * 2.4) {
-        drift = 0.013 + Math.random() * 0.008;
-        volMult = 1.05;
-        if (i === phaseLen || i === phaseLen + 1) volSpike = 1.8 + Math.random() * 0.7; // 突破放量
-      } else if (i < phaseLen * 3.1) {
-        drift = Math.sin(i * 0.45) * 0.01;
-        volMult = 1.25;
-        volSpike = 1.1 + Math.random() * 0.6;
-      } else if (i < phaseLen * 4.3) {
-        drift = -0.014 - Math.random() * 0.007;
-        volMult = 1.15;
-      } else {
-        drift = 0.002 + Math.sin(i * 0.3) * 0.005;
-        volMult = 0.9;
-      }
-
-      const v = preset.vol * volMult;
-      const open = price;
-      const change = drift + (Math.random() - 0.5) * 2 * v;
-      const close = Math.max(preset.basePrice * 0.2, open * (1 + change));
-      const high = Math.max(open, close) * (1 + Math.random() * v * 0.85);
-      const low = Math.min(open, close) * (1 - Math.random() * v * 0.85);
-      const volume = Math.round(baseVol * volSpike * (1 + Math.abs(change) * 8));
-
-      bars.push({ idx: i, open, high, low, close, volume });
-      price = close;
-    }
-    return bars;
-  }
-
+  // 純函式：計算均線
   function calcMA(bars, type, len) {
     const res = new Array(bars.length).fill(null);
     if (type === "SMA") {
@@ -569,7 +689,7 @@
       }
     } else if (type === "EMA") {
       const k = 2 / (len + 1);
-      let ema = bars[0].close;
+      let ema = bars[0]?.close ?? 0;
       for (let i = 0; i < bars.length; i++) {
         ema = i === 0 ? bars[i].close : bars[i].close * k + ema * (1 - k);
         if (i >= len - 1) res[i] = ema;
@@ -587,28 +707,19 @@
     return res;
   }
 
-  function runAnalysis() {
-    const maType = document.getElementById("maType").value;
-    const maLen = parseInt(document.getElementById("maLength").value, 10);
-    const bandPct = parseFloat(document.getElementById("bandPct").value);
-
-    document.getElementById("valMaLen").textContent = maLen;
-    document.getElementById("valBand").textContent = bandPct.toFixed(1) + "%";
-
-    const maArr = calcMA(rawBars, maType, maLen);
+  // 純函式：執行溫斯坦四階段狀態機
+  function analyzeBars(bars, maType, maLen, bandPct) {
+    const maArr = calcMA(bars, maType, maLen);
     let trend = "";
     let prevStage = 0;
 
-    analyzed = rawBars.map((b, i) => {
+    return bars.map((b, i) => {
       const ma = maArr[i];
       const prevMa = i > 0 ? maArr[i - 1] : null;
-      let stage = 0;
-      let maDir = 0;
+      let stage = 0, maDir = 0, volRatio = 1.0;
 
-      // 計算過去 4 週均量比
-      let volRatio = 1.0;
       if (i >= 4) {
-        const avg4 = (rawBars[i-1].volume + rawBars[i-2].volume + rawBars[i-3].volume + rawBars[i-4].volume) / 4;
+        const avg4 = (bars[i-1].volume + bars[i-2].volume + bars[i-3].volume + bars[i-4].volume) / 4;
         volRatio = avg4 > 0 ? b.volume / avg4 : 1.0;
       }
 
@@ -617,19 +728,11 @@
         const bodyLow = Math.min(b.open, b.close);
         const bodyHigh = Math.max(b.open, b.close);
 
-        if (bodyLow > ma + band && prevMa < ma) {
-          trend = "upward";
-          stage = 2;
-        } else if (bodyHigh < ma - band && prevMa > ma) {
-          trend = "downward";
-          stage = 4;
-        } else if (trend === "upward") {
-          stage = 3;
-        } else if (trend === "downward") {
-          stage = 1;
-        } else {
-          stage = prevStage;
-        }
+        if (bodyLow > ma + band && prevMa < ma) { trend = "upward"; stage = 2; }
+        else if (bodyHigh < ma - band && prevMa > ma) { trend = "downward"; stage = 4; }
+        else if (trend === "upward") { stage = 3; }
+        else if (trend === "downward") { stage = 1; }
+        else { stage = prevStage; }
 
         maDir = ma > prevMa ? 1 : ma < prevMa ? -1 : 0;
         prevStage = stage;
@@ -645,7 +748,240 @@
         volRatio
       };
     });
+  }
 
+  // 生成模擬週線數據
+  function generateStockCycle(preset, count = 150) {
+    const bars = [];
+    let price = preset.basePrice * (0.85 + Math.random() * 0.2);
+    const phaseLen = Math.floor(count / 5);
+    const baseVol = 10000000;
+    const startTs = Date.now() - count * 7 * 86400 * 1000;
+    const phaseOffset = Math.floor(Math.random() * 45); // 讓不同股票處於不同階段
+
+    for (let i = 0; i < count; i++) {
+      const pIdx = (i + phaseOffset) % count;
+      let drift = 0, volMult = 1.0, volSpike = 0.8 + Math.random() * 0.5;
+      if (pIdx < phaseLen) { drift = Math.sin(i * 0.25) * 0.004; volMult = 0.85; }
+      else if (pIdx < phaseLen * 2.4) { drift = 0.013 + Math.random() * 0.008; volMult = 1.05; if (pIdx === phaseLen || pIdx === phaseLen + 1) volSpike = 1.9 + Math.random() * 0.6; }
+      else if (pIdx < phaseLen * 3.1) { drift = Math.sin(i * 0.45) * 0.01; volMult = 1.25; volSpike = 1.1 + Math.random() * 0.6; }
+      else if (pIdx < phaseLen * 4.3) { drift = -0.014 - Math.random() * 0.007; volMult = 1.15; }
+      else { drift = 0.002 + Math.sin(i * 0.3) * 0.005; volMult = 0.9; }
+
+      const v = preset.vol * volMult;
+      const open = price;
+      const change = drift + (Math.random() - 0.5) * 2 * v;
+      const close = Math.max(preset.basePrice * 0.2, open * (1 + change));
+      const high = Math.max(open, close) * (1 + Math.random() * v * 0.85);
+      const low = Math.min(open, close) * (1 - Math.random() * v * 0.85);
+      const volume = Math.round(baseVol * volSpike * (1 + Math.abs(change) * 8));
+      const d = new Date(startTs + i * 7 * 86400 * 1000);
+      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+      bars.push({ idx: i, date: dateStr, ts: d.getTime(), open, high, low, close, volume });
+      price = close;
+    }
+    return bars;
+  }
+
+  // 填充下拉選單
+  function populateSelect() {
+    const sel = document.getElementById("stockSelect");
+    sel.innerHTML = "";
+    Object.keys(stockDataMap).forEach(code => {
+      const p = getPreset(code);
+      const opt = document.createElement("option");
+      opt.value = code;
+      opt.textContent = `${code} ${p.name !== code ? p.name : ""}`.trim();
+      if (code === currentCode) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  }
+
+  // 渲染「港股通階段總覽表」
+  function renderOverviewTable() {
+    const tbody = document.getElementById("overviewTbody");
+    const codes = Object.keys(stockDataMap);
+    document.getElementById("overviewMeta").textContent = isRealData
+      ? `真實週線 · 共 ${codes.length} 隻 · 更新於 ${lastUpdatedText}`
+      : `模擬週線 · 共 ${codes.length} 隻（點擊任意行切換圖表）`;
+
+    tbody.innerHTML = "";
+    codes.forEach(code => {
+      const bars = stockDataMap[code];
+      if (!bars || !bars.length) return;
+      const p = getPreset(code);
+      const res = analyzeBars(bars, p.maType, p.maLen, p.bandPct);
+      const last = res[res.length - 1];
+
+      if (stageFilter !== "all" && String(last.stage) !== stageFilter) return;
+
+      const dev = last.ma ? ((last.close - last.ma) / last.ma) * 100 : null;
+      const devStr = dev !== null ? `${dev > 0 ? "+" : ""}${dev.toFixed(2)}%` : "N/A";
+      const devColor = dev === null ? "#999" : dev > p.bandPct ? "#26a69a" : dev < -p.bandPct ? "#ef5350" : "#d1d4dc";
+
+      const dirText = last.maDir === 1 ? "向上 ↗" : last.maDir === -1 ? "向下 ↘" : "走平 →";
+      const dirColor = last.maDir === 1 ? "#26a69a" : last.maDir === -1 ? "#ef5350" : "#999";
+
+      const volColor = last.volRatio >= 1.5 ? "#26a69a" : "#d1d4dc";
+      const stageBg = last.stage ? COLORS[last.stage] : "#555";
+      const stageFg = last.stage === 1 ? "#111" : "#fff";
+
+      const tr = document.createElement("tr");
+      if (!isCustomCsv && code === currentCode) tr.classList.add("selected");
+      tr.innerHTML = `
+        <td class="name-cell">${code} ${p.name !== code ? p.name : ""}</td>
+        <td><span class="sector-tag">${p.sector}</span></td>
+        <td>${last.close.toFixed(2)}</td>
+        <td><span class="stage-pill" style="background:${stageBg};color:${stageFg}">${STAGE_DESC[last.stage]}</span></td>
+        <td style="color:${dirColor};font-weight:600">${dirText}</td>
+        <td style="color:${devColor};font-weight:600">${devStr}</td>
+        <td style="color:${volColor};font-weight:${last.volRatio >= 1.5 ? "700" : "400"}">${last.volume > 0 ? last.volRatio.toFixed(2) + "x" : "N/A"}</td>
+        <td style="color:#787b86">${p.maLen}${p.maType} / ${p.bandPct}%</td>
+      `;
+      tr.addEventListener("click", () => selectStock(code));
+      tbody.appendChild(tr);
+    });
+  }
+
+  // 切換選中股票
+  function selectStock(code) {
+    isCustomCsv = false;
+    currentCode = code;
+    document.getElementById("stockSelect").value = code;
+
+    const p = getPreset(code);
+    document.getElementById("cardName").textContent = `${code} ${p.name !== code ? p.name : ""}`.trim();
+    document.getElementById("cardSector").textContent = isRealData ? `${p.sector} · 真實數據` : `${p.sector} · 模擬`;
+    document.getElementById("cardNote").textContent = isRealData ? `${p.note}（更新於 ${lastUpdatedText}）` : p.note;
+
+    document.getElementById("maType").value = p.maType;
+    document.getElementById("maLength").value = p.maLen;
+    document.getElementById("bandPct").value = p.bandPct;
+
+    rawBars = stockDataMap[code] || [];
+    renderOverviewTable();
+    runAnalysis();
+  }
+
+  // CSV 解析工具
+  function splitCsvLine(line) {
+    const result = [];
+    let current = "", inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') inQuotes = !inQuotes;
+      else if (ch === ',' && !inQuotes) { result.push(current.trim()); current = ""; }
+      else current += ch;
+    }
+    result.push(current.trim());
+    return result;
+  }
+
+  function parseNum(str) {
+    if (!str) return NaN;
+    let s = str.replace(/["',\s]/g, ""), mult = 1;
+    if (/[萬万]$/.test(s)) { mult = 1e4; s = s.slice(0, -1); }
+    else if (/[億亿]$/.test(s)) { mult = 1e8; s = s.slice(0, -1); }
+    else if (/K$/i.test(s)) { mult = 1e3; s = s.slice(0, -1); }
+    else if (/M$/i.test(s)) { mult = 1e6; s = s.slice(0, -1); }
+    else if (/B$/i.test(s)) { mult = 1e9; s = s.slice(0, -1); }
+    return parseFloat(s) * mult;
+  }
+
+  function parseCsvData(text) {
+    const lines = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/).filter(l => l.trim().length > 0);
+    if (lines.length < 2) throw new Error("CSV 行數不足。");
+    const headers = splitCsvLine(lines[0]).map(h => h.toLowerCase());
+    const findCol = (kws) => headers.findIndex(h => kws.some(k => h.includes(k)));
+
+    const idxDate = findCol(["date", "time", "日期", "時間", "时间"]);
+    const idxOpen = findCol(["open", "開盤", "开盘", "開市", "开市"]);
+    const idxHigh = findCol(["high", "最高"]);
+    const idxLow = findCol(["low", "最低"]);
+    let idxClose = headers.findIndex(h => ["close", "收盤", "收盘", "收盤價", "收盘价", "收市"].includes(h));
+    if (idxClose === -1) idxClose = findCol(["close", "收盤", "收盘", "收市"]);
+    const idxVol = findCol(["vol", "成交量"]);
+
+    if (idxOpen === -1 || idxHigh === -1 || idxLow === -1 || idxClose === -1) {
+      throw new Error("找不到必要的 OHLC 欄位。");
+    }
+
+    const parsed = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = splitCsvLine(lines[i]);
+      if (cols.length < 4) continue;
+      const open = parseNum(cols[idxOpen]), high = parseNum(cols[idxHigh]);
+      const low = parseNum(cols[idxLow]), close = parseNum(cols[idxClose]);
+      const volume = idxVol !== -1 ? (parseNum(cols[idxVol]) || 0) : 0;
+      if (isNaN(open) || isNaN(high) || isNaN(low) || isNaN(close)) continue;
+      const dateRaw = idxDate !== -1 ? cols[idxDate].split(" ")[0] : `Bar #${i}`;
+      const ts = idxDate !== -1 ? Date.parse(dateRaw.replace(/\//g, "-")) : i;
+      parsed.push({ date: dateRaw, ts: isNaN(ts) ? i : ts, open, high, low, close, volume });
+    }
+    if (!parsed.length) throw new Error("未解析出有效 K 線數據。");
+    parsed.sort((a, b) => a.ts - b.ts);
+    return parsed.map((b, i) => ({ ...b, idx: i }));
+  }
+
+  function resampleToWeekly(bars) {
+    const groups = new Map();
+    bars.forEach(b => {
+      const d = new Date(b.ts);
+      let key;
+      if (!isNaN(d.getTime()) && b.ts > 100000000) {
+        const day = d.getDay();
+        const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - day + (day === 0 ? -6 : 1));
+        key = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
+      } else {
+        key = String(b.idx);
+      }
+      if (!groups.has(key)) {
+        groups.set(key, { date: b.date, ts: b.ts, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume });
+      } else {
+        const g = groups.get(key);
+        g.high = Math.max(g.high, b.high);
+        g.low = Math.min(g.low, b.low);
+        g.close = b.close;
+        g.date = b.date;
+        g.volume += b.volume;
+      }
+    });
+    return Array.from(groups.values()).map((b, i) => ({ ...b, idx: i }));
+  }
+
+  function handleCsvFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        rawBars = parseCsvData(e.target.result);
+        isCustomCsv = true;
+        customTitle = file.name.replace(/\.csv$/i, "");
+        document.getElementById("cardName").textContent = customTitle;
+        document.getElementById("cardSector").textContent = "CSV 真實數據";
+        document.getElementById("cardNote").textContent = `已載入 ${rawBars.length} 筆原始數據（${rawBars[0].date} 至 ${rawBars[rawBars.length - 1].date}）。`;
+        renderOverviewTable();
+        runAnalysis();
+      } catch (err) {
+        alert("CSV 解析失敗：" + err.message);
+      }
+    };
+    reader.readAsText(file, "UTF-8");
+  }
+
+  function runAnalysis() {
+    const maType = document.getElementById("maType").value;
+    const maLen = parseInt(document.getElementById("maLength").value, 10);
+    const bandPct = parseFloat(document.getElementById("bandPct").value);
+    const useWeekly = document.getElementById("resampleWeekly").checked;
+
+    document.getElementById("valMaLen").textContent = maLen;
+    document.getElementById("valBand").textContent = bandPct.toFixed(1) + "%";
+
+    const workingBars = (isCustomCsv && useWeekly) ? resampleToWeekly(rawBars) : rawBars;
+    analyzed = analyzeBars(workingBars, maType, maLen, bandPct);
+    hoverIdx = -1;
     render();
   }
 
@@ -656,12 +992,14 @@
     const item = analyzed[index >= 0 && index < analyzed.length ? index : analyzed.length - 1];
     if (!item) return;
 
-    const preset = getCurrentPreset();
+    const p = getPreset(currentCode);
+    const titleLabel = isCustomCsv ? customTitle : currentCode;
+    const tfLabel = (!isCustomCsv || document.getElementById("resampleWeekly").checked) ? "W" : "原始";
     const maType = document.getElementById("maType").value;
     const maLen = document.getElementById("maLength").value;
     const bandPct = parseFloat(document.getElementById("bandPct").value);
 
-    document.getElementById("dashHeader").textContent = `${preset.code} (W · ${maLen}${maType})`;
+    document.getElementById("dashHeader").textContent = `${titleLabel} (${tfLabel} · ${maLen}${maType})`;
 
     const stageEl = document.getElementById("dashStage");
     stageEl.textContent = STAGE_DESC[item.stage];
@@ -683,12 +1021,12 @@
     }
 
     const volEl = document.getElementById("dashVol");
-    volEl.textContent = item.volRatio.toFixed(2) + "x";
+    volEl.textContent = item.volume > 0 ? item.volRatio.toFixed(2) + "x" : "N/A";
     volEl.style.color = item.volRatio >= 1.5 ? "#26a69a" : "#d1d4dc";
 
     document.getElementById("ohlcBar").innerHTML = `
-      <span><b>${preset.code} ${preset.name}</b></span>
-      <span>週 #<b>${item.idx + 1}</b></span>
+      <span><b>${isCustomCsv ? customTitle : currentCode + (p.name !== currentCode ? " " + p.name : "")}</b></span>
+      <span>日期 <b>${item.date}</b></span>
       <span>開 <b>${item.open.toFixed(2)}</b></span>
       <span>高 <b>${item.high.toFixed(2)}</b></span>
       <span>低 <b>${item.low.toFixed(2)}</b></span>
@@ -710,7 +1048,7 @@
 
     if (!analyzed.length) return;
 
-    const pad = { top: 44, right: 60, bottom: 26, left: 14 };
+    const pad = { top: 44, right: 60, bottom: 24, left: 14 };
     const plotW = w - pad.left - pad.right;
     const totalH = h - pad.top - pad.bottom;
     const priceH = totalH * 0.80;
@@ -731,7 +1069,6 @@
     const stepX = plotW / analyzed.length;
     const toX = i => pad.left + (i + 0.5) * stepX;
 
-    // 網格線與右側價格刻度
     ctx.strokeStyle = "rgba(54, 58, 69, 0.35)";
     ctx.lineWidth = 1;
     ctx.fillStyle = "#787b86";
@@ -751,7 +1088,6 @@
     const showBand = document.getElementById("showBand").checked;
     const showLabels = document.getElementById("showLabels").checked;
 
-    // 上下帶寬通道
     if (showBand) {
       ctx.save();
       ctx.setLineDash([4, 4]);
@@ -772,24 +1108,20 @@
       ctx.restore();
     }
 
-    // K 線與底部成交量柱
-    const candleW = Math.max(2, stepX * 0.65);
+    const candleW = Math.max(1.5, Math.min(14, stepX * 0.65));
     analyzed.forEach((b, i) => {
       const x = toX(i);
-      const yOpen = toY(b.open);
-      const yClose = toY(b.close);
-      const yHigh = toY(b.high);
-      const yLow = toY(b.low);
+      const yOpen = toY(b.open), yClose = toY(b.close), yHigh = toY(b.high), yLow = toY(b.low);
 
       let color = b.close >= b.open ? "#26a69a" : "#ef5350";
       if (showColorBars && b.stage > 0) color = COLORS[b.stage];
 
-      // 成交量柱
-      const vh = maxV > 0 ? (b.volume / maxV) * volH : 0;
-      ctx.fillStyle = b.volRatio >= 1.5 ? "rgba(38, 166, 154, 0.65)" : "rgba(120, 123, 134, 0.35)";
-      ctx.fillRect(x - candleW / 2, volTop + volH - vh, candleW, vh);
+      if (maxV > 0) {
+        const vh = (b.volume / maxV) * volH;
+        ctx.fillStyle = b.volRatio >= 1.5 ? "rgba(38, 166, 154, 0.65)" : "rgba(120, 123, 134, 0.35)";
+        ctx.fillRect(x - candleW / 2, volTop + volH - vh, candleW, vh);
+      }
 
-      // K 線影線與實體
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       ctx.lineWidth = 1;
@@ -802,7 +1134,6 @@
       const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
       ctx.fillRect(x - candleW / 2, top, candleW, bodyH);
 
-      // 階段切換標籤
       if (showLabels && i > 0 && b.stage > 0 && b.stage !== analyzed[i - 1].stage) {
         const label = "S" + b.stage;
         ctx.font = "bold 10px sans-serif";
@@ -816,7 +1147,6 @@
       }
     });
 
-    // 階段均線
     if (showMa) {
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 2;
@@ -832,11 +1162,9 @@
       ctx.stroke();
     }
 
-    // 十字準星
     if (hoverIdx >= 0 && hoverIdx < analyzed.length) {
       const b = analyzed[hoverIdx];
-      const x = toX(hoverIdx);
-      const y = toY(b.close);
+      const x = toX(hoverIdx), y = toY(b.close);
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = "rgba(209, 212, 220, 0.45)";
@@ -853,33 +1181,62 @@
     updateDashboard(hoverIdx);
   }
 
-  function applyStockPreset(regen = true) {
-    const preset = getCurrentPreset();
-    document.getElementById("cardName").textContent = `${preset.code} ${preset.name}`;
-    document.getElementById("cardSector").textContent = preset.sector;
-    document.getElementById("cardNote").textContent = preset.note;
+  // 事件綁定
+  document.getElementById("stockSelect").addEventListener("change", (e) => selectStock(e.target.value));
 
-    document.getElementById("maType").value = preset.maType;
-    document.getElementById("maLength").value = preset.maLen;
-    document.getElementById("bandPct").value = preset.bandPct;
-
-    if (regen) rawBars = generateStockCycle(preset, 150);
-    runAnalysis();
-  }
-
-  document.getElementById("stockSelect").addEventListener("change", () => applyStockPreset(true));
   document.getElementById("btnRegen").addEventListener("click", () => {
-    rawBars = generateStockCycle(getCurrentPreset(), 150);
-    runAnalysis();
+    isRealData = false;
+    Object.keys(STOCK_PRESETS).forEach(code => {
+      stockDataMap[code] = generateStockCycle(STOCK_PRESETS[code], 150);
+    });
+    populateSelect();
+    selectStock(currentCode);
   });
+
   document.getElementById("btnReset").addEventListener("click", () => {
-    ["showColorBars", "showMa", "showBand", "showLabels", "showPanel"].forEach(id => {
+    ["resampleWeekly", "showColorBars", "showMa", "showBand", "showLabels", "showPanel"].forEach(id => {
       document.getElementById(id).checked = true;
     });
-    applyStockPreset(false);
+    if (!isCustomCsv) selectStock(currentCode);
+    else runAnalysis();
   });
 
-  ["maType", "maLength", "bandPct", "showColorBars", "showMa", "showBand", "showLabels", "showPanel"].forEach(id => {
+  // 總覽表篩選與收合
+  document.querySelectorAll(".filter-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      stageFilter = btn.dataset.stage;
+      renderOverviewTable();
+    });
+  });
+
+  document.getElementById("btnToggleOverview").addEventListener("click", (e) => {
+    const panel = document.getElementById("overviewPanel");
+    const isCollapsed = panel.classList.toggle("collapsed");
+    e.target.textContent = isCollapsed ? "展開 ▼" : "收合 ▲";
+    render();
+  });
+
+  // CSV 按鈕與拖放
+  const csvInput = document.getElementById("csvFileInput");
+  document.getElementById("btnImportCsv").addEventListener("click", () => csvInput.click());
+  csvInput.addEventListener("change", (e) => {
+    if (e.target.files.length) handleCsvFile(e.target.files[0]);
+    e.target.value = "";
+  });
+
+  ["dragenter", "dragover"].forEach(evt => {
+    wrap.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropOverlay.classList.add("active"); });
+  });
+  ["dragleave", "drop"].forEach(evt => {
+    wrap.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropOverlay.classList.remove("active"); });
+  });
+  wrap.addEventListener("drop", (e) => {
+    if (e.dataTransfer.files[0]) handleCsvFile(e.dataTransfer.files[0]);
+  });
+
+  ["maType", "maLength", "bandPct", "resampleWeekly", "showColorBars", "showMa", "showBand", "showLabels", "showPanel"].forEach(id => {
     document.getElementById(id).addEventListener("input", runAnalysis);
   });
 
@@ -892,15 +1249,38 @@
     render();
   });
 
-  canvas.addEventListener("mouseleave", () => {
-    hoverIdx = -1;
-    render();
-  });
-
+  canvas.addEventListener("mouseleave", () => { hoverIdx = -1; render(); });
   window.addEventListener("resize", render);
 
-  // 初始化
-  applyStockPreset(true);
+  // 初始化：優先載入 GitHub Actions 生成的真實週線 JSON
+  async function initApp() {
+    try {
+      const res = await fetch(`./data/hk_weekly.json?t=${Date.now()}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.stocks && Object.keys(json.stocks).length > 0) {
+          stockDataMap = json.stocks;
+          isRealData = true;
+          lastUpdatedText = json.updated_at || "";
+        }
+      }
+    } catch (err) {
+      console.warn("未偵測到真實數據檔，切換為模擬模式：", err);
+    }
+
+    if (!isRealData) {
+      Object.keys(STOCK_PRESETS).forEach(code => {
+        stockDataMap[code] = generateStockCycle(STOCK_PRESETS[code], 150);
+      });
+    }
+
+    const firstCode = stockDataMap["0700.HK"] ? "0700.HK" : Object.keys(stockDataMap)[0];
+    currentCode = firstCode;
+    populateSelect();
+    selectStock(firstCode);
+  }
+
+  initApp();
 </script>
 </body>
 </html>
