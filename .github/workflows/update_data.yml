@@ -1,0 +1,35 @@
+name: Update HK Weekly Data
+
+on:
+  schedule:
+    # 週一至週五 08:45 UTC = 16:45 HKT（港股 16:00 收市後）
+    - cron: '45 8 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install --upgrade yfinance
+
+      - name: Run fetch script
+        run: python scripts/fetch_hk_weekly.py
+
+      - name: Commit and push JSON data
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add data/hk_weekly.json
+          git diff --staged --quiet || (git commit -m "chore: update HK weekly data $(date +'%Y-%m-%d')" && git push)
