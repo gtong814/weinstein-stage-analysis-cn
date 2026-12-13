@@ -3,82 +3,36 @@ import os
 import time
 from datetime import datetime, timezone, timedelta
 import pandas as pd
-import requests
 import yfinance as yf
 
 # =============================================================================
 # 掃描參數設定
 # =============================================================================
 BENCHMARK = "^HSI"
+TICKERS_PATH = "data/tickers.json"
 OUTPUT_PATH = "data/hk_weekly.json"
 MA_TYPE = "EMA"       # "SMA" 或 "EMA"
 MA_LEN = 30           # 30 週均線
 BAND_PCT = 5.0        # 區間帶寬 %
 RS_LEN = 52           # Mansfield RS 基準週數
 BATCH_SIZE = 60       # yfinance 每次批次下載數量
-MAX_OUTPUT = 600      # 容納全部 500+ 隻港股通
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "Referer": "https://www.szse.cn/szhk/hkbussiness/underlylist/index.html"
-}
 
 FALLBACK_GGT = {
     "0700.HK": "騰訊控股", "9988.HK": "阿里巴巴-W", "3690.HK": "美團-W", "1810.HK": "小米集團-W",
-    "9618.HK": "京東集團-SW", "9999.HK": "網易-S", "1024.HK": "快手-W", "9888.HK": "百度集團-SW",
-    "0981.HK": "中芯國際", "1347.HK": "華虹半導體", "0992.HK": "聯想集團", "2382.HK": "舜宇光學科技",
-    "0883.HK": "中國海洋石油", "0941.HK": "中國移動", "0857.HK": "中國石油股份", "1088.HK": "中國神華",
-    "0939.HK": "建設銀行", "1398.HK": "工商銀行", "3988.HK": "中國銀行", "3968.HK": "招商銀行",
-    "2318.HK": "中國平安", "0388.HK": "香港交易所", "1299.HK": "友邦保險", "0005.HK": "匯豐控股",
-    "1211.HK": "比亞迪股份", "2015.HK": "理想汽車-W", "9868.HK": "小鵬汽車-W", "0175.HK": "吉利汽車",
-    "2899.HK": "紫金礦業", "1818.HK": "招金礦業", "1177.HK": "中國生物製藥", "6160.HK": "百濟神州",
-    "2269.HK": "藥明生物", "2359.HK": "藥明康德", "9992.HK": "泡泡瑪特", "2800.HK": "盈富基金",
-    "3033.HK": "南方恒生科技"
+    "0883.HK": "中國海洋石油", "0941.HK": "中國移動", "0939.HK": "建設銀行", "1211.HK": "比亞迪股份",
+    "2899.HK": "紫金礦業", "2800.HK": "盈富基金", "3033.HK": "南方恒生科技"
 }
 
-def get_szse_ggt_tickers():
-    """從深交所官方 API 抓取完整 550+ 隻港股通標的清單"""
-    print("正在從深交所官方 API 抓取完整港股通名單...")
-    tickers = {}
-    page = 1
+def load_ggt_tickers():
+    """優先從倉庫內的 data/tickers.json 讀取完整港股通清單"""
+    if os.path.exists(TICKERS_PATH):
+        with open(TICKERS_PATH, "r", encoding="utf-8") as f:
+            tickers = json.load(f)
+        if len(tickers) > 0:
+            print(f"成功從 {TICKERS_PATH} 載入 {len(tickers)} 隻港股通標的！")
+            return tickers
 
-    try:
-        while True:
-            url = (
-                "https://www.szse.cn/api/report/ShowReport/data"
-                f"?SHOWTYPE=JSON&CATALOGID=SGT_GGTBDQD&TABKEY=tab1&PAGENO={page}&PAGESIZE=100"
-            )
-            r = requests.get(url, headers=HEADERS, timeout=20)
-            r.raise_for_status()
-            js = r.json()
-
-            if not js or not isinstance(js, list):
-                break
-
-            rows = js[0].get("data", [])
-            if not rows:
-                break
-
-            for row in rows:
-                raw_code = str(row.get("zqdm", "")).strip()
-                name = str(row.get("zqjc", "")).strip()
-                if raw_code.isdigit():
-                    yf_code = f"{int(raw_code):04d}.HK"
-                    tickers[yf_code] = name or yf_code
-
-            page_count = int(js[0].get("metadata", {}).get("pagecount", 1))
-            if page >= page_count:
-                break
-            page += 1
-            time.sleep(0.2)
-    except Exception as e:
-        print(f"深交所 API 抓取失敗: {e}")
-
-    if len(tickers) > 100:
-        print(f"成功取得 {len(tickers)} 隻完整港股通標的！")
-        return tickers
-
-    print("未取得完整名單，退回內建核心港股通清單。")
+    print(f"找不到 {TICKERS_PATH}，暫用內建 {len(FALLBACK_GGT)} 隻核心清單。")
     return FALLBACK_GGT.copy()
 
 def calc_weinstein_and_rs(df, hsi_series):
@@ -130,13 +84,11 @@ def calc_weinstein_and_rs(df, hsi_series):
     return stages, mrs
 
 def df_to_bars(df):
-    """將 DataFrame 轉為 index.html 專用的 K 線陣列格式"""
+    """將 DataFrame 轉為 index.html 專用的精簡 K 線陣列格式"""
     bars = []
-    for idx, (dt, row) in enumerate(df.iterrows()):
+    for dt, row in df.iterrows():
         bars.append({
-            "idx": idx,
             "date": dt.strftime("%Y-%m-%d"),
-            "ts": int(dt.timestamp() * 1000),
             "open": round(float(row["Open"]), 3),
             "high": round(float(row["High"]), 3),
             "low": round(float(row["Low"]), 3),
@@ -147,7 +99,7 @@ def df_to_bars(df):
 
 def main():
     hkt = timezone(timedelta(hours=8))
-    ggt_map = get_szse_ggt_tickers()
+    ggt_map = load_ggt_tickers()
 
     print(f"正在下載基準指數 {BENCHMARK} 週線...")
     hsi_df = yf.Ticker(BENCHMARK).history(period="3y", interval="1wk", auto_adjust=True)
@@ -213,10 +165,9 @@ def main():
             except Exception:
                 continue
 
-        time.sleep(0.5)
+        time.sleep(0.8)
 
     all_valid.sort(key=lambda x: x["rs"], reverse=True)
-    output_list = all_valid[:MAX_OUTPUT]
 
     result = {
         "updated_at": datetime.now(hkt).strftime("%Y-%m-%d %H:%M HKT"),
@@ -228,7 +179,7 @@ def main():
         "stocks": {}
     }
 
-    for item in output_list:
+    for item in all_valid:
         code = item["code"]
         result["meta"][code] = {
             "name": item["name"],
@@ -244,7 +195,7 @@ def main():
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"掃描完成！共輸出 {len(output_list)} 隻港股通標的至 {OUTPUT_PATH}")
+    print(f"掃描完成！共輸出 {len(all_valid)} 隻港股通標的至 {OUTPUT_PATH}")
 
 if __name__ == "__main__":
     main()
