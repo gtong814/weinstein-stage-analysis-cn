@@ -1,9 +1,12 @@
+import csv
+import io
 import json
 import os
+import re
 import time
 from datetime import datetime, timezone, timedelta
-import akshare as ak
 import pandas as pd
+import requests
 import yfinance as yf
 
 # =============================================================================
@@ -16,57 +19,64 @@ MA_LEN = 30           # 30 週均線
 BAND_PCT = 5.0        # 區間帶寬 %
 RS_LEN = 52           # Mansfield RS 基準週數
 BATCH_SIZE = 60       # yfinance 每次批次下載數量
-MAX_OUTPUT = 60       # 最多輸出給網頁顯示的股票數（按 RS 強弱排序）
+MAX_OUTPUT = 600      # 解除 60 隻限制，容納全部 500+ 隻港股通
 
-# 當 akshare (東方財富) 被 GitHub Actions IP 限流時的自動備援港股通清單
-FALLBACK_GGT = {
-    # 大型科技 / 互聯網 / 半導體
-    "0700.HK": "騰訊控股", "9988.HK": "阿里巴巴-W", "3690.HK": "美團-W", "1810.HK": "小米集團-W",
-    "9618.HK": "京東集團-SW", "9999.HK": "網易-S", "1024.HK": "快手-W", "9888.HK": "百度集團-SW",
-    "0981.HK": "中芯國際", "1347.HK": "華虹半導體", "0992.HK": "聯想集團", "2382.HK": "舜宇光學科技",
-    "0285.HK": "比亞迪電子", "0268.HK": "金蝶國際", "3888.HK": "金山軟件", "0772.HK": "閱文集團",
-    # 高息藍籌 / 中特估 / 能源電訊
-    "0883.HK": "中國海洋石油", "0941.HK": "中國移動", "0857.HK": "中國石油股份", "0386.HK": "中國石油化工",
-    "1088.HK": "中國神華", "0728.HK": "中國電信", "0762.HK": "中國聯通", "0902.HK": "華能國際電力",
-    "1816.HK": "中廣核電力", "0916.HK": "龍源電力",
-    # 內銀 / 內險 / 本地金融
-    "0939.HK": "建設銀行", "1398.HK": "工商銀行", "3988.HK": "中國銀行", "1288.HK": "農業銀行",
-    "3968.HK": "招商銀行", "2318.HK": "中國平安", "2628.HK": "中國人壽", "2601.HK": "中國太保",
-    "0388.HK": "香港交易所", "1299.HK": "友邦保險", "0005.HK": "匯豐控股", "0011.HK": "恒生銀行",
-    # 新能源車 / 汽車
-    "1211.HK": "比亞迪股份", "2015.HK": "理想汽車-W", "9868.HK": "小鵬汽車-W", "9866.HK": "蔚來-SW",
-    "0175.HK": "吉利汽車", "2333.HK": "長城汽車", "9863.HK": "零跑汽車",
-    # 黃金資源 / 有色金屬
-    "2899.HK": "紫金礦業", "1818.HK": "招金礦業", "1787.HK": "山東黃金", "3993.HK": "洛陽鉬業",
-    "1378.HK": "中國宏橋", "2600.HK": "中國鋁業",
-    # 醫藥生科
-    "1177.HK": "中國生物製藥", "6160.HK": "百濟神州", "2269.HK": "藥明生物", "2359.HK": "藥明康德",
-    "1093.HK": "石藥集團", "1801.HK": "信達生物", "9926.HK": "康方生物",
-    # 消費 / 指數 ETF
-    "9992.HK": "泡泡瑪特", "2020.HK": "安踏體育", "2331.HK": "李寧", "9633.HK": "農夫山泉",
-    "2800.HK": "盈富基金", "3033.HK": "南方恒生科技"
+HKEX_PAGE_URL = "https://www.hkex.com.hk/Mutual-Market/Stock-Connect/Eligible-Stocks/View-All-Eligible-Securities?sc_lang=zh-hk"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 }
 
-def get_ggt_tickers():
-    """優先嘗試 akshare 抓取全部港股通名單，若遇 IP 限流則自動切換備援清單"""
-    print("正在嘗試透過 akshare 抓取最新港股通成分股名單...")
-    try:
-        df = ak.stock_hk_ggt_components_em()
-        tickers = {}
-        for _, row in df.iterrows():
-            raw_code = str(row["代码"]).strip()
-            name = str(row["名称"]).strip()
-            if not raw_code.isdigit():
-                continue
-            yf_code = f"{int(raw_code):04d}.HK"
-            tickers[yf_code] = name
-        if len(tickers) > 50:
-            print(f"成功取得 {len(tickers)} 隻港股通成分股")
-            return tickers, False
-    except Exception as e:
-        print(f"akshare 抓取受限（{type(e).__name__}），自動切換為內建 {len(FALLBACK_GGT)} 隻核心港股通清單。")
+def get_hkex_southbound_tickers():
+    """直接從港交所官網抓取滬港通 + 深港通（南向港股通）全部 500+ 隻合資格證券名單"""
+    print("正在從港交所 (HKEX) 官網抓取港股通合資格證券名單...")
+    resp = requests.get(HKEX_PAGE_URL, headers=HEADERS, timeout=20)
+    resp.raise_for_status()
 
-    return FALLBACK_GGT.copy(), True
+    # 找出頁面上所有南向港股通 (SEHK) 的 CSV 檔案連結
+    csv_links = re.findall(r'href=["\']([^"\']+\.csv)["\']', resp.text, flags=re.IGNORECASE)
+    southbound_links = []
+    for link in csv_links:
+        if "SEHK" in link.upper() or "SOUTHBOUND" in link.upper():
+            full_url = link if link.startswith("http") else "https://www.hkex.com.hk" + link
+            if full_url not in southbound_links:
+                southbound_links.append(full_url)
+
+    print(f"找到 {len(southbound_links)} 個港股通 CSV 檔案連結")
+    tickers = {}
+
+    for url in southbound_links:
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=20)
+            r.raise_for_status()
+            # 港交所 CSV 常見編碼為 utf-16 或 utf-8-sig
+            try:
+                text = r.content.decode("utf-16")
+            except UnicodeDecodeError:
+                text = r.content.decode("utf-8-sig", errors="ignore")
+
+            delimiter = "\t" if "\t" in text[:500] else ","
+            reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+            for row in reader:
+                if len(row) < 3:
+                    continue
+                # 尋找 1~5 位數字的港股代碼（通常在第 1 或第 2 欄）
+                code_str = ""
+                name_str = ""
+                for idx_col, cell in enumerate(row[:3]):
+                    c = cell.strip().replace('"', '')
+                    if c.isdigit() and 1 <= int(c) <= 99999:
+                        code_str = f"{int(c):04d}.HK"
+                        # 名稱通常緊接在代碼後一欄
+                        if idx_col + 1 < len(row):
+                            name_str = row[idx_col + 1].strip().replace('"', '')
+                        break
+                if code_str and code_str not in tickers:
+                    tickers[code_str] = name_str or code_str
+        except Exception as e:
+            print(f"  -> 解析 {url} 失敗: {e}")
+
+    print(f"成功從港交所取得 {len(tickers)} 隻港股通標的")
+    return tickers
 
 def calc_weinstein_and_rs(df, hsi_series):
     """同步計算溫斯坦四階段狀態機與 Mansfield RS"""
@@ -134,7 +144,9 @@ def df_to_bars(df):
 
 def main():
     hkt = timezone(timedelta(hours=8))
-    ggt_map, is_fallback = get_ggt_tickers()
+    ggt_map = get_hkex_southbound_tickers()
+    if not ggt_map:
+        raise RuntimeError("無法從港交所取得港股通名單，請檢查網路或頁面結構。")
 
     print(f"正在下載基準指數 {BENCHMARK} 週線...")
     hsi_df = yf.Ticker(BENCHMARK).history(period="3y", interval="1wk", auto_adjust=True)
@@ -144,7 +156,6 @@ def main():
     benchmark_closes = {dt.strftime("%Y-%m-%d"): round(float(val), 2) for dt, val in hsi_series.items()}
 
     all_codes = list(ggt_map.keys())
-    matched = []
     all_valid = []
 
     for start in range(0, len(all_codes), BATCH_SIZE):
@@ -189,27 +200,23 @@ def main():
                 elif is_rs_turn:
                     tag = "⚡ RS翻正轉強"
                 else:
-                    tag = f"階段 {cur_stage}"
+                    tag = f"港股通"
 
-                item = {
+                all_valid.append({
                     "code": code,
                     "name": ggt_map[code],
                     "tag": tag,
                     "rs": float(cur_rs),
                     "bars": df_to_bars(sub_df)
-                }
-                all_valid.append(item)
-                if is_new_s2 or is_rs_turn:
-                    matched.append(item)
+                })
             except Exception:
                 continue
 
         time.sleep(0.5)
 
-    # 若使用備援清單，或全市場剛巧沒有新訊號，則輸出全部有效標的（按 RS 排序）避免網頁空白
-    output_list = matched if (not is_fallback and len(matched) > 0) else all_valid
-    output_list.sort(key=lambda x: x["rs"], reverse=True)
-    output_list = output_list[:MAX_OUTPUT]
+    # 按最新 RS 強弱由高至低排序，輸出全部有效港股通標的
+    all_valid.sort(key=lambda x: x["rs"], reverse=True)
+    output_list = all_valid[:MAX_OUTPUT]
 
     result = {
         "updated_at": datetime.now(hkt).strftime("%Y-%m-%d %H:%M HKT"),
