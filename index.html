@@ -25,6 +25,8 @@
     .badge { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: rgba(41, 98, 255, 0.2); color: #5b9cf6; border: 1px solid rgba(41, 98, 255, 0.4); }
     .header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     select.ticker-select { background: var(--bg-main); color: #fff; border: 1px solid var(--accent); padding: 6px 10px; border-radius: 4px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    input.search-input { background: var(--bg-main); color: #fff; border: 1px solid var(--border); padding: 6px 9px; border-radius: 4px; font-size: 12px; width: 145px; }
+    input.search-input:focus { outline: none; border-color: var(--accent); }
     button { background: var(--bg-header); color: var(--text-main); border: 1px solid var(--border); padding: 6px 12px; border-radius: 4px; font-size: 12px; cursor: pointer; transition: background 0.15s; white-space: nowrap; }
     button:hover { background: #363a45; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -97,6 +99,8 @@
     <span class="badge">含 Mansfield RS · 動態時間軸</span>
   </div>
   <div class="header-actions">
+    <input type="text" id="tickerSearchInput" class="search-input" placeholder="輸入號碼 (如 1177)" title="輸入股票號碼後按 Enter 跳轉" />
+    <button id="btnSearchTicker" title="跳轉至指定股票">跳轉</button>
     <select id="stockSelect" class="ticker-select" title="選擇港股通標的"></select>
     <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none" />
     <button class="csv-btn" id="btnImportCsv">📂 匯入 CSV</button>
@@ -252,6 +256,38 @@
   }
 
   function resetZoom() { viewStart = 0; viewEnd = analyzed.length; hoverIdx = -1; render(); }
+
+  function normalizeHkTicker(raw) {
+    const cleaned = String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
+    if (!cleaned) return "";
+    if (/^\d{1,5}$/.test(cleaned)) return `${cleaned.padStart(4, "0")}.HK`;
+    if (/^\d{1,5}\.HK$/.test(cleaned)) {
+      const num = cleaned.replace(".HK", "");
+      return `${num.padStart(4, "0")}.HK`;
+    }
+    return cleaned;
+  }
+
+  function handleSearchTicker() {
+    const inputEl = document.getElementById("tickerSearchInput");
+    const code = normalizeHkTicker(inputEl.value);
+    if (!code) return;
+
+    if (stockDataMap[code]) {
+      selectStock(code);
+      inputEl.value = "";
+      return;
+    }
+
+    const matchedKey = Object.keys(stockDataMap).find(k => k.toUpperCase() === code);
+    if (matchedKey) {
+      selectStock(matchedKey);
+      inputEl.value = "";
+      return;
+    }
+
+    alert(`目前數據檔（共 ${Object.keys(stockDataMap).length} 隻）未包含 ${code}；如需加入，可將 ${code} 加入 data/tickers.json 後重新執行 Action。`);
+  }
 
   function calcMA(bars, type, len) {
     const res = new Array(bars.length).fill(null);
@@ -676,6 +712,8 @@
   });
   canvas.addEventListener("mouseleave", () => { if (!isDragging) { hoverIdx = -1; render(); } });
 
+  document.getElementById("btnSearchTicker").addEventListener("click", handleSearchTicker);
+  document.getElementById("tickerSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") handleSearchTicker(); });
   document.getElementById("stockSelect").addEventListener("change", (e) => selectStock(e.target.value));
   document.getElementById("btnResetZoom").addEventListener("click", resetZoom);
   document.getElementById("btnRegen").addEventListener("click", () => { isRealData = false; generateMockAll(); populateSelect(); selectStock(currentCode); });
