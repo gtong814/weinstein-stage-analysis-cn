@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>港股通溫斯坦階段分析 (Weinstein Stage Analysis) — 互動演示</title>
+  <style>
+    :root {
+      --bg-main: #131722;
+      --bg-panel: #1e222d;
+      --bg-header: #2a2e39;
+      --border: #363a45;
+      --text-main: #d1d4dc;
+      --text-muted: #787b86;
+      --accent: #2962ff;
+      --s1: #90ee90;
+      --s2: #008000;
+      --s3: #ffa500;
+      --s4: #ff0000;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang HK", "Microsoft JhengHei", sans-serif;
+      background: var(--bg-main);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      height: 54px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 15px;
+      white-space: nowrap;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(41, 98, 255, 0.2);
+      color: #5b9cf6;
+      border: 1px solid rgba(41, 98, 255, 0.4);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    select.ticker-select {
+      background: var(--bg-main);
+      color: #fff;
+      border: 1px solid var(--accent);
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button {
+      background: var(--bg-header);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 4px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+
+    button:hover { background: #363a45; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover { background: #1e53e5; }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+
+    .sidebar {
+      width: 280px;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      overflow-y: auto;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .stock-card {
+      background: rgba(19, 23, 34, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .stock-card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .sector-tag {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      background: #2a2e39;
+      color: #9db2ce;
+    }
+
+    .stock-card-note {
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .control-item {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 13px;
+    }
+
+    .control-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .val-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #fff;
+      font-size: 12px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    select {
+      background: var(--bg-main);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      padding: 5px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+
+    label.toggle {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    .legend {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 12px;
+      background: rgba(19, 23, 34, 0.5);
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .chart-wrap {
+      flex: 1;
+      position: relative;
+      background: var(--bg-main);
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .tv-dashboard {
+      position: absolute;
+      top: 14px;
+      right: 68px;
+      width: 245px;
+      background: rgba(30, 34, 45, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 12px;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+
+    .tv-dash-header {
+      background: var(--bg-header);
+      color: #fff;
+      text-align: center;
+      padding: 6px 8px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tv-dash-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 10px;
+      border-bottom: 1px solid rgba(54, 58, 69, 0.6);
+    }
+
+    .tv-dash-row:last-child { border-bottom: none; }
+    .tv-dash-label { color: #b2b5be; }
+    .tv-dash-val {
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .stage-pill {
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: inherit;
+    }
+
+    .ohlc-bar {
+      position: absolute;
+      top: 12px;
+      left: 16px;
+      font-size: 12px;
+      color: var(--text-muted);
+      pointer-events: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .ohlc-bar span b { color: var(--text-main); font-weight: 500; }
+
+    @media (max-width: 820px) {
+      .workspace { flex-direction: column-reverse; }
+      .sidebar { width: 100%; height: 250px; border-right: none; border-top: 1px solid var(--border); }
+      .tv-dashboard { right: 12px; width: 215px; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span>港股通溫斯坦階段分析</span>
+    <span class="badge">週線實戰參數版</span>
+  </div>
+  <div class="header-actions">
+    <select id="stockSelect" class="ticker-select" title="選擇港股通標的">
+      <optgroup label="高息藍籌 / 中特估 (低波動)">
+        <option value="0883.HK">0883.HK 中國海洋石油</option>
+        <option value="0941.HK">0941.HK 中國移動</option>
+        <option value="2800.HK">2800.HK 盈富基金</option>
+      </optgroup>
+      <optgroup label="大型科技 / 互聯網 (中波動)">
+        <option value="0700.HK" selected>0700.HK 騰訊控股</option>
+        <option value="3690.HK">3690.HK 美團-W</option>
+        <option value="9988.HK">9988.HK 阿里巴巴-W</option>
+      </optgroup>
+      <optgroup label="高波動成長 / 資源">
+        <option value="1810.HK">1810.HK 小米集團-W</option>
+        <option value="2899.HK">2899.HK 紫金礦業</option>
+      </optgroup>
+    </select>
+    <button class="primary" id="btnRegen">重新模擬走勢</button>
+    <button id="btnReset">恢復標的預設</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <aside class="sidebar">
+    <div class="stock-card" id="stockCard">
+      <div class="stock-card-title">
+        <span id="cardName">0700.HK 騰訊控股</span>
+        <span class="sector-tag" id="cardSector">大型科技</span>
+      </div>
+      <div class="stock-card-note" id="cardNote">
+        建議參數：30 週 EMA + 5.5% 帶寬。減少轉折滯後並過濾區間震盪。
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">移動平均線參數</div>
+      <div class="control-group">
+        <div class="control-item">
+          <div class="control-row">
+            <span>均線類型</span>
+            <select id="maType">
+              <option value="SMA">SMA (簡單移動平均)</option>
+              <option value="EMA">EMA (指數移動平均)</option>
+              <option value="VWMA">VWMA (成交量加權)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="control-item">
+          <div class="control-row">
+            <span>均線週期 (MA Length)</span>
+            <span class="val-tag" id="valMaLen">30</span>
+          </div>
+          <input type="range" id="maLength" min="10" max="50" step="1" value="30" />
+        </div>
+
+        <div class="control-item">
+          <div class="control-row">
+            <span>區間帶寬 % (Band)</span>
+            <span class="val-tag" id="valBand">5.5%</span>
+          </div>
+          <input type="range" id="bandPct" min="0" max="15" step="0.5" value="5.5" />
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">顯示設定</div>
+      <div class="control-group">
+        <label class="toggle">
+          <span>K 線階段染色</span>
+          <input type="checkbox" id="showColorBars" checked />
+        </label>
+        <label class="toggle">
+          <span>顯示階段均線</span>
+          <input type="checkbox" id="showMa" checked />
+        </label>
+        <label class="toggle">
+          <span>顯示上下帶寬通道</span>
+          <input type="checkbox" id="showBand" checked />
+        </label>
+        <label class="toggle">
+          <span>顯示階段切換標籤</span>
+          <input type="checkbox" id="showLabels" checked />
+        </label>
+        <label class="toggle">
+          <span>顯示右上角狀態面板</span>
+          <input type="checkbox" id="showPanel" checked />
+        </label>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">四階段圖例</div>
+      <div class="legend">
+        <div class="legend-item"><span class="dot" style="background:var(--s1)"></span><span>階段 1 · 築底吸籌</span></div>
+        <div class="legend-item"><span class="dot" style="background:var(--s2)"></span><span>階段 2 · 上漲趨勢</span></div>
+        <div class="legend-item"><span class="dot" style="background:var(--s3)"></span><span>階段 3 · 頂部派發</span></div>
+        <div class="legend-item"><span class="dot" style="background:var(--s4)"></span><span>階段 4 · 下跌趨勢</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="chart-wrap" id="chartWrap">
+    <canvas id="chartCanvas"></canvas>
+
+    <div class="ohlc-bar" id="ohlcBar"></div>
+
+    <div class="tv-dashboard" id="tvDashboard">
+      <div class="tv-dash-header" id="dashHeader">0700.HK (W · 30EMA)</div>
+      <div class="tv-dash-row">
+        <span class="tv-dash-label">當前階段</span>
+        <span class="tv-dash-val stage-pill" id="dashStage">-</span>
+      </div>
+      <div class="tv-dash-row">
+        <span class="tv-dash-label">均線方向</span>
+        <span class="tv-dash-val" id="dashDir">-</span>
+      </div>
+      <div class="tv-dash-row">
+        <span class="tv-dash-label">價格偏離度</span>
+        <span class="tv-dash-val" id="dashDev">-</span>
+      </div>
+      <div class="tv-dash-row">
+        <span class="tv-dash-label">週量比 (vs 4週)</span>
+        <span class="tv-dash-val" id="dashVol">-</span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  const STOCK_PRESETS = {
+    "0883.HK": {
+      name: "中國海洋石油", sector: "高息藍籌", basePrice: 18.5, vol: 0.022,
+      maType: "SMA", maLen: 30, bandPct: 4.0,
+      note: "趨勢平穩、波動率偏低，適合使用 30 週 SMA 與 4.0% 較窄帶寬。"
+    },
+    "0941.HK": {
+      name: "中國移動", sector: "高息藍籌", basePrice: 72.0, vol: 0.018,
+      maType: "SMA", maLen: 30, bandPct: 3.5,
+      note: "典型防守型中特估標的，3.5% 帶寬可及早捕捉階段 2 啟動點。"
+    },
+    "2800.HK": {
+      name: "盈富基金", sector: "恒指 ETF", basePrice: 20.5, vol: 0.021,
+      maType: "SMA", maLen: 30, bandPct: 4.0,
+      note: "追蹤恒生指數走勢，適合用來判斷港股大盤整體所處溫斯坦階段。"
+    },
+    "0700.HK": {
+      name: "騰訊控股", sector: "大型科技", basePrice: 380.0, vol: 0.030,
+      maType: "EMA", maLen: 30, bandPct: 5.5,
+      note: "權重科技龍頭，使用 30 週 EMA + 5.5% 帶寬可平衡靈敏度與假突破。"
+    },
+    "3690.HK": {
+      name: "美團-W", sector: "大型科技", basePrice: 145.0, vol: 0.038,
+      maType: "EMA", maLen: 30, bandPct: 6.5,
+      note: "彈性高、單週波幅較大，建議放寬至 6.5% 帶寬過濾洗盤震盪。"
+    },
+    "9988.HK": {
+      name: "阿里巴巴-W", sector: "大型科技", basePrice: 88.0, vol: 0.033,
+      maType: "VWMA", maLen: 30, bandPct: 6.0,
+      note: "搭配成交量加權均線 (VWMA) 與 6.0% 帶寬，有助確認北水資金承接。"
+    },
+    "1810.HK": {
+      name: "小米集團-W", sector: "高波動成長", basePrice: 24.0, vol: 0.042,
+      maType: "EMA", maLen: 30, bandPct: 7.5,
+      note: "高 Beta 成長股，7.5% 帶寬可避免在主升浪回調時過早誤判為階段 3。"
+    },
+    "2899.HK": {
+      name: "紫金礦業", sector: "黃金資源", basePrice: 16.0, vol: 0.036,
+      maType: "EMA", maLen: 30, bandPct: 6.5,
+      note: "受金價與商品週期驅動，建議 30 週 EMA + 6.5% 帶寬並配合週量比觀察。"
+    }
+  };
+
+  const COLORS = { 1: "#90EE90", 2: "#008000", 3: "#FFA500", 4: "#FF0000" };
+  const STAGE_DESC = {
+    1: "階段 1 · 築底吸籌",
+    2: "階段 2 · 上漲趨勢",
+    3: "階段 3 · 頂部派發",
+    4: "階段 4 · 下跌趨勢",
+    0: "未確認"
+  };
+
+  let rawBars = [];
+  let analyzed = [];
+  let hoverIdx = -1;
+
+  const canvas = document.getElementById("chartCanvas");
+  const ctx = canvas.getContext("2d");
+  const wrap = document.getElementById("chartWrap");
+
+  function getCurrentPreset() {
+    const code = document.getElementById("stockSelect").value;
+    return { code, ...STOCK_PRESETS[code] };
+  }
+
+  // 生成貼合標的價位與波動率特徵的模擬週線 OHLCV 數據
+  function generateStockCycle(preset, count = 150) {
+    const bars = [];
+    let price = preset.basePrice * (0.85 + Math.random() * 0.2);
+    const phaseLen = Math.floor(count / 5);
+    const baseVol = 10000000;
+
+    for (let i = 0; i < count; i++) {
+      let drift = 0;
+      let volMult = 1.0;
+      let volSpike = 0.8 + Math.random() * 0.5;
+
+      if (i < phaseLen) {
+        drift = Math.sin(i * 0.25) * 0.004;
+        volMult = 0.85;
+      } else if (i < phaseLen * 2.4) {
+        drift = 0.013 + Math.random() * 0.008;
+        volMult = 1.05;
+        if (i === phaseLen || i === phaseLen + 1) volSpike = 1.8 + Math.random() * 0.7; // 突破放量
+      } else if (i < phaseLen * 3.1) {
+        drift = Math.sin(i * 0.45) * 0.01;
+        volMult = 1.25;
+        volSpike = 1.1 + Math.random() * 0.6;
+      } else if (i < phaseLen * 4.3) {
+        drift = -0.014 - Math.random() * 0.007;
+        volMult = 1.15;
+      } else {
+        drift = 0.002 + Math.sin(i * 0.3) * 0.005;
+        volMult = 0.9;
+      }
+
+      const v = preset.vol * volMult;
+      const open = price;
+      const change = drift + (Math.random() - 0.5) * 2 * v;
+      const close = Math.max(preset.basePrice * 0.2, open * (1 + change));
+      const high = Math.max(open, close) * (1 + Math.random() * v * 0.85);
+      const low = Math.min(open, close) * (1 - Math.random() * v * 0.85);
+      const volume = Math.round(baseVol * volSpike * (1 + Math.abs(change) * 8));
+
+      bars.push({ idx: i, open, high, low, close, volume });
+      price = close;
+    }
+    return bars;
+  }
+
+  function calcMA(bars, type, len) {
+    const res = new Array(bars.length).fill(null);
+    if (type === "SMA") {
+      let sum = 0;
+      for (let i = 0; i < bars.length; i++) {
+        sum += bars[i].close;
+        if (i >= len) sum -= bars[i - len].close;
+        if (i >= len - 1) res[i] = sum / len;
+      }
+    } else if (type === "EMA") {
+      const k = 2 / (len + 1);
+      let ema = bars[0].close;
+      for (let i = 0; i < bars.length; i++) {
+        ema = i === 0 ? bars[i].close : bars[i].close * k + ema * (1 - k);
+        if (i >= len - 1) res[i] = ema;
+      }
+    } else if (type === "VWMA") {
+      for (let i = len - 1; i < bars.length; i++) {
+        let pv = 0, vSum = 0;
+        for (let j = 0; j < len; j++) {
+          pv += bars[i - j].close * bars[i - j].volume;
+          vSum += bars[i - j].volume;
+        }
+        res[i] = vSum > 0 ? pv / vSum : bars[i].close;
+      }
+    }
+    return res;
+  }
+
+  function runAnalysis() {
+    const maType = document.getElementById("maType").value;
+    const maLen = parseInt(document.getElementById("maLength").value, 10);
+    const bandPct = parseFloat(document.getElementById("bandPct").value);
+
+    document.getElementById("valMaLen").textContent = maLen;
+    document.getElementById("valBand").textContent = bandPct.toFixed(1) + "%";
+
+    const maArr = calcMA(rawBars, maType, maLen);
+    let trend = "";
+    let prevStage = 0;
+
+    analyzed = rawBars.map((b, i) => {
+      const ma = maArr[i];
+      const prevMa = i > 0 ? maArr[i - 1] : null;
+      let stage = 0;
+      let maDir = 0;
+
+      // 計算過去 4 週均量比
+      let volRatio = 1.0;
+      if (i >= 4) {
+        const avg4 = (rawBars[i-1].volume + rawBars[i-2].volume + rawBars[i-3].volume + rawBars[i-4].volume) / 4;
+        volRatio = avg4 > 0 ? b.volume / avg4 : 1.0;
+      }
+
+      if (ma !== null && prevMa !== null) {
+        const band = ma * (bandPct / 100);
+        const bodyLow = Math.min(b.open, b.close);
+        const bodyHigh = Math.max(b.open, b.close);
+
+        if (bodyLow > ma + band && prevMa < ma) {
+          trend = "upward";
+          stage = 2;
+        } else if (bodyHigh < ma - band && prevMa > ma) {
+          trend = "downward";
+          stage = 4;
+        } else if (trend === "upward") {
+          stage = 3;
+        } else if (trend === "downward") {
+          stage = 1;
+        } else {
+          stage = prevStage;
+        }
+
+        maDir = ma > prevMa ? 1 : ma < prevMa ? -1 : 0;
+        prevStage = stage;
+      }
+
+      return {
+        ...b,
+        ma,
+        upper: ma !== null ? ma * (1 + bandPct / 100) : null,
+        lower: ma !== null ? ma * (1 - bandPct / 100) : null,
+        stage,
+        maDir,
+        volRatio
+      };
+    });
+
+    render();
+  }
+
+  function updateDashboard(index) {
+    const panel = document.getElementById("tvDashboard");
+    panel.style.display = document.getElementById("showPanel").checked ? "block" : "none";
+
+    const item = analyzed[index >= 0 && index < analyzed.length ? index : analyzed.length - 1];
+    if (!item) return;
+
+    const preset = getCurrentPreset();
+    const maType = document.getElementById("maType").value;
+    const maLen = document.getElementById("maLength").value;
+    const bandPct = parseFloat(document.getElementById("bandPct").value);
+
+    document.getElementById("dashHeader").textContent = `${preset.code} (W · ${maLen}${maType})`;
+
+    const stageEl = document.getElementById("dashStage");
+    stageEl.textContent = STAGE_DESC[item.stage];
+    stageEl.style.background = item.stage ? COLORS[item.stage] : "#555";
+    stageEl.style.color = item.stage === 1 ? "#111" : "#fff";
+
+    const dirEl = document.getElementById("dashDir");
+    dirEl.textContent = item.maDir === 1 ? "向上 ↗" : item.maDir === -1 ? "向下 ↘" : "走平 →";
+    dirEl.style.color = item.maDir === 1 ? "#26a69a" : item.maDir === -1 ? "#ef5350" : "#999";
+
+    const devEl = document.getElementById("dashDev");
+    if (item.ma) {
+      const dev = ((item.close - item.ma) / item.ma) * 100;
+      devEl.textContent = (dev > 0 ? "+" : "") + dev.toFixed(2) + "%";
+      devEl.style.color = dev > bandPct ? "#26a69a" : dev < -bandPct ? "#ef5350" : "#fff";
+    } else {
+      devEl.textContent = "N/A";
+      devEl.style.color = "#999";
+    }
+
+    const volEl = document.getElementById("dashVol");
+    volEl.textContent = item.volRatio.toFixed(2) + "x";
+    volEl.style.color = item.volRatio >= 1.5 ? "#26a69a" : "#d1d4dc";
+
+    document.getElementById("ohlcBar").innerHTML = `
+      <span><b>${preset.code} ${preset.name}</b></span>
+      <span>週 #<b>${item.idx + 1}</b></span>
+      <span>開 <b>${item.open.toFixed(2)}</b></span>
+      <span>高 <b>${item.high.toFixed(2)}</b></span>
+      <span>低 <b>${item.low.toFixed(2)}</b></span>
+      <span>收 <b>${item.close.toFixed(2)}</b></span>
+      <span>MA <b>${item.ma ? item.ma.toFixed(2) : "-"}</b></span>
+    `;
+  }
+
+  function render() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.fillStyle = "#131722";
+    ctx.fillRect(0, 0, w, h);
+
+    if (!analyzed.length) return;
+
+    const pad = { top: 44, right: 60, bottom: 26, left: 14 };
+    const plotW = w - pad.left - pad.right;
+    const totalH = h - pad.top - pad.bottom;
+    const priceH = totalH * 0.80;
+    const volTop = pad.top + priceH + 10;
+    const volH = totalH * 0.18;
+
+    let minP = Infinity, maxP = -Infinity, maxV = 0;
+    analyzed.forEach(b => {
+      minP = Math.min(minP, b.low, b.lower ?? b.low);
+      maxP = Math.max(maxP, b.high, b.upper ?? b.high);
+      maxV = Math.max(maxV, b.volume);
+    });
+    const rangeP = (maxP - minP) || 1;
+    minP -= rangeP * 0.06;
+    maxP += rangeP * 0.06;
+
+    const toY = p => pad.top + ((maxP - p) / (maxP - minP)) * priceH;
+    const stepX = plotW / analyzed.length;
+    const toX = i => pad.left + (i + 0.5) * stepX;
+
+    // 網格線與右側價格刻度
+    ctx.strokeStyle = "rgba(54, 58, 69, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "#787b86";
+    ctx.font = "11px ui-monospace, monospace";
+    for (let g = 0; g <= 5; g++) {
+      const p = minP + ((maxP - minP) / 5) * g;
+      const y = toY(p);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(w - pad.right, y);
+      ctx.stroke();
+      ctx.fillText(p.toFixed(1), w - pad.right + 6, y + 4);
+    }
+
+    const showColorBars = document.getElementById("showColorBars").checked;
+    const showMa = document.getElementById("showMa").checked;
+    const showBand = document.getElementById("showBand").checked;
+    const showLabels = document.getElementById("showLabels").checked;
+
+    // 上下帶寬通道
+    if (showBand) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      ctx.lineWidth = 1;
+      ["upper", "lower"].forEach(key => {
+        ctx.beginPath();
+        let started = false;
+        analyzed.forEach((b, i) => {
+          if (b[key] !== null) {
+            const x = toX(i), y = toY(b[key]);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+          }
+        });
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    // K 線與底部成交量柱
+    const candleW = Math.max(2, stepX * 0.65);
+    analyzed.forEach((b, i) => {
+      const x = toX(i);
+      const yOpen = toY(b.open);
+      const yClose = toY(b.close);
+      const yHigh = toY(b.high);
+      const yLow = toY(b.low);
+
+      let color = b.close >= b.open ? "#26a69a" : "#ef5350";
+      if (showColorBars && b.stage > 0) color = COLORS[b.stage];
+
+      // 成交量柱
+      const vh = maxV > 0 ? (b.volume / maxV) * volH : 0;
+      ctx.fillStyle = b.volRatio >= 1.5 ? "rgba(38, 166, 154, 0.65)" : "rgba(120, 123, 134, 0.35)";
+      ctx.fillRect(x - candleW / 2, volTop + volH - vh, candleW, vh);
+
+      // K 線影線與實體
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, yHigh);
+      ctx.lineTo(x, yLow);
+      ctx.stroke();
+
+      const top = Math.min(yOpen, yClose);
+      const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
+      ctx.fillRect(x - candleW / 2, top, candleW, bodyH);
+
+      // 階段切換標籤
+      if (showLabels && i > 0 && b.stage > 0 && b.stage !== analyzed[i - 1].stage) {
+        const label = "S" + b.stage;
+        ctx.font = "bold 10px sans-serif";
+        const tw = ctx.measureText(label).width + 8;
+        const lx = x - tw / 2;
+        const ly = yHigh - 22;
+        ctx.fillStyle = COLORS[b.stage];
+        ctx.fillRect(lx, ly, tw, 15);
+        ctx.fillStyle = b.stage === 1 ? "#111" : "#fff";
+        ctx.fillText(label, lx + 4, ly + 11);
+      }
+    });
+
+    // 階段均線
+    if (showMa) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      let started = false;
+      analyzed.forEach((b, i) => {
+        if (b.ma !== null) {
+          const x = toX(i), y = toY(b.ma);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+      });
+      ctx.stroke();
+    }
+
+    // 十字準星
+    if (hoverIdx >= 0 && hoverIdx < analyzed.length) {
+      const b = analyzed[hoverIdx];
+      const x = toX(hoverIdx);
+      const y = toY(b.close);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "rgba(209, 212, 220, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, pad.top);
+      ctx.lineTo(x, h - pad.bottom);
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(w - pad.right, y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    updateDashboard(hoverIdx);
+  }
+
+  function applyStockPreset(regen = true) {
+    const preset = getCurrentPreset();
+    document.getElementById("cardName").textContent = `${preset.code} ${preset.name}`;
+    document.getElementById("cardSector").textContent = preset.sector;
+    document.getElementById("cardNote").textContent = preset.note;
+
+    document.getElementById("maType").value = preset.maType;
+    document.getElementById("maLength").value = preset.maLen;
+    document.getElementById("bandPct").value = preset.bandPct;
+
+    if (regen) rawBars = generateStockCycle(preset, 150);
+    runAnalysis();
+  }
+
+  document.getElementById("stockSelect").addEventListener("change", () => applyStockPreset(true));
+  document.getElementById("btnRegen").addEventListener("click", () => {
+    rawBars = generateStockCycle(getCurrentPreset(), 150);
+    runAnalysis();
+  });
+  document.getElementById("btnReset").addEventListener("click", () => {
+    ["showColorBars", "showMa", "showBand", "showLabels", "showPanel"].forEach(id => {
+      document.getElementById(id).checked = true;
+    });
+    applyStockPreset(false);
+  });
+
+  ["maType", "maLength", "bandPct", "showColorBars", "showMa", "showBand", "showLabels", "showPanel"].forEach(id => {
+    document.getElementById(id).addEventListener("input", runAnalysis);
+  });
+
+  canvas.addEventListener("mousemove", e => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const plotW = rect.width - 14 - 60;
+    const idx = Math.floor(((x - 14) / plotW) * analyzed.length);
+    hoverIdx = (idx >= 0 && idx < analyzed.length) ? idx : -1;
+    render();
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    hoverIdx = -1;
+    render();
+  });
+
+  window.addEventListener("resize", render);
+
+  // 初始化
+  applyStockPreset(true);
+</script>
+</body>
+</html>
