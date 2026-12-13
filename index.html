@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通溫斯坦階段分析 (Weinstein Stage Analysis) — 支援縮放拖曳</title>
+  <title>港股通溫斯坦階段分析 (Weinstein Stage Analysis) — 完整版儀表板</title>
   <style>
     :root {
       --bg-main: #131722;
@@ -367,7 +367,7 @@
       position: relative;
       background: var(--bg-main);
       overflow: hidden;
-      min-height: 280px;
+      min-height: 290px;
       user-select: none;
     }
 
@@ -384,10 +384,10 @@
 
     .zoom-hint {
       position: absolute;
-      bottom: 6px;
-      left: 16px;
+      bottom: 32px;
+      right: 68px;
       font-size: 11px;
-      color: rgba(120, 123, 134, 0.75);
+      color: rgba(120, 123, 134, 0.7);
       pointer-events: none;
     }
 
@@ -485,7 +485,7 @@
 <header>
   <div class="brand">
     <span>港股通溫斯坦階段分析</span>
-    <span class="badge">含 Mansfield RS · 縮放拖曳</span>
+    <span class="badge">含 Mansfield RS · 動態時間軸</span>
   </div>
   <div class="header-actions">
     <select id="stockSelect" class="ticker-select" title="選擇港股通標的"></select>
@@ -623,7 +623,7 @@
       </div>
     </section>
 
-    <!-- 主 K 線圖表 + Mansfield RS 副圖 -->
+    <!-- 主 K 線圖表 + Mansfield RS 副圖 + 底部動態日期軸 -->
     <main class="chart-wrap" id="chartWrap">
       <canvas id="chartCanvas"></canvas>
 
@@ -690,7 +690,6 @@
   let isCustomCsv = false;
   let customTitle = "";
 
-  // 縮放與拖曳視窗狀態（viewStart 為起始索引，viewEnd 為結束索引不含）
   const MIN_VISIBLE_BARS = 20;
   let viewStart = 0;
   let viewEnd = 0;
@@ -1155,17 +1154,17 @@
     const visible = analyzed.slice(start, end);
 
     const showRsPane = document.getElementById("showRsPane").checked;
-    const pad = { top: 44, right: 60, bottom: 24, left: 14 };
+    const pad = { top: 44, right: 60, bottom: 28, left: 14 };
     const plotW = w - pad.left - pad.right;
-    const totalH = h - pad.top - pad.bottom;
+    const axisY = h - pad.bottom;
+    const totalH = axisY - pad.top;
 
     const priceH = showRsPane ? totalH * 0.60 : totalH * 0.78;
     const volTop = pad.top + priceH + 8;
     const volH = showRsPane ? totalH * 0.14 : totalH * 0.18;
     const rsTop = volTop + volH + 14;
-    const rsH = showRsPane ? Math.max(40, h - pad.bottom - rsTop) : 0;
+    const rsH = showRsPane ? Math.max(40, axisY - rsTop) : 0;
 
-    // 僅根據當前可視範圍計算 Y 軸極值（自動縮放）
     let minP = Infinity, maxP = -Infinity, maxV = 0;
     visible.forEach(b => {
       minP = Math.min(minP, b.low, b.lower ?? b.low);
@@ -1180,7 +1179,46 @@
     const stepX = plotW / visible.length;
     const toX = localIdx => pad.left + (localIdx + 0.5) * stepX;
 
-    // 主圖網格與右側價格刻度
+    // 底部動態日期軸與縱向網格線
+    const minLabelSpacing = 90;
+    const maxTicks = Math.max(2, Math.floor(plotW / minLabelSpacing));
+    const tickStep = Math.max(1, Math.ceil(visible.length / maxTicks));
+    const showFullDate = visible.length <= 40;
+
+    ctx.strokeStyle = "rgba(54, 58, 69, 0.8)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, axisY);
+    ctx.lineTo(w - pad.right, axisY);
+    ctx.stroke();
+
+    ctx.font = "11px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    for (let i = 0; i < visible.length; i += tickStep) {
+      const x = toX(i);
+      const rawDate = visible[i].date || "";
+      const label = showFullDate ? rawDate : rawDate.slice(0, 7);
+
+      // 淡色縱向網格線
+      ctx.strokeStyle = "rgba(54, 58, 69, 0.22)";
+      ctx.beginPath();
+      ctx.moveTo(x, pad.top);
+      ctx.lineTo(x, axisY);
+      ctx.stroke();
+
+      // 刻度短線與日期文字
+      ctx.strokeStyle = "rgba(120, 123, 134, 0.6)";
+      ctx.beginPath();
+      ctx.moveTo(x, axisY);
+      ctx.lineTo(x, axisY + 4);
+      ctx.stroke();
+
+      ctx.fillStyle = "#787b86";
+      ctx.fillText(label, x, axisY + 17);
+    }
+    ctx.textAlign = "left";
+
+    // 主圖水平網格與右側價格刻度
     ctx.strokeStyle = "rgba(54, 58, 69, 0.35)";
     ctx.lineWidth = 1;
     ctx.fillStyle = "#787b86";
@@ -1310,7 +1348,7 @@
 
       if (hasRs) {
         const rsPadTop = rsTop + 16;
-        const rsPlotH = Math.max(16, rsH - 18);
+        const rsPlotH = Math.max(16, rsH - 20);
         const span = Math.max(Math.abs(minRs), Math.abs(maxRs), 2);
         minRs = Math.min(minRs - span * 0.12, -1);
         maxRs = Math.max(maxRs + span * 0.12, 1);
@@ -1386,7 +1424,7 @@
       }
     }
 
-    // 十字準星
+    // 十字準星與底部懸停日期高亮標籤
     const localHover = hoverIdx - start;
     if (localHover >= 0 && localHover < visible.length && !isDragging) {
       const b = visible[localHover];
@@ -1397,19 +1435,29 @@
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, pad.top);
-      ctx.lineTo(x, h - pad.bottom);
+      ctx.lineTo(x, axisY);
       ctx.moveTo(pad.left, y);
       ctx.lineTo(w - pad.right, y);
       ctx.stroke();
       ctx.restore();
+
+      // 底部日期軸懸停標籤
+      const hoverDate = b.date || "";
+      ctx.font = "11px ui-monospace, monospace";
+      const pillW = ctx.measureText(hoverDate).width + 14;
+      const pillX = Math.max(pad.left, Math.min(w - pad.right - pillW, x - pillW / 2));
+      ctx.fillStyle = "#2962ff";
+      ctx.fillRect(pillX, axisY + 2, pillW, 20);
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.fillText(hoverDate, pillX + pillW / 2, axisY + 16);
+      ctx.textAlign = "left";
     }
 
     updateDashboard(hoverIdx);
   }
 
-  // =========================================================================
-  // 滾輪縮放 (Zoom) 與左鍵拖曳 (Pan) 事件
-  // =========================================================================
+  // 滾輪縮放 (Zoom) 與左鍵拖曳 (Pan)
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     if (!analyzed.length) return;
