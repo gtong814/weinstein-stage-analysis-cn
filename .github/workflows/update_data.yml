@@ -22,7 +22,8 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install --upgrade yfinance
+        run: pip install --upgrade akshare yfinance pandas
+
 
       - name: Run fetch script
         run: python scripts/fetch_hk_weekly.py
