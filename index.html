@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>港股通溫斯坦階段分析 (Weinstein Stage Analysis) — 含 Mansfield RS 副圖</title>
+  <title>港股通溫斯坦階段分析 (Weinstein Stage Analysis) — 支援縮放拖曳</title>
   <style>
     :root {
       --bg-main: #131722;
@@ -368,6 +368,7 @@
       background: var(--bg-main);
       overflow: hidden;
       min-height: 280px;
+      user-select: none;
     }
 
     canvas {
@@ -375,6 +376,19 @@
       width: 100%;
       height: 100%;
       cursor: crosshair;
+    }
+
+    canvas.dragging {
+      cursor: grabbing;
+    }
+
+    .zoom-hint {
+      position: absolute;
+      bottom: 6px;
+      left: 16px;
+      font-size: 11px;
+      color: rgba(120, 123, 134, 0.75);
+      pointer-events: none;
     }
 
     .drop-overlay {
@@ -471,12 +485,13 @@
 <header>
   <div class="brand">
     <span>港股通溫斯坦階段分析</span>
-    <span class="badge">含 Mansfield RS 副圖</span>
+    <span class="badge">含 Mansfield RS · 縮放拖曳</span>
   </div>
   <div class="header-actions">
     <select id="stockSelect" class="ticker-select" title="選擇港股通標的"></select>
     <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none" />
     <button class="csv-btn" id="btnImportCsv">📂 匯入 CSV</button>
+    <button id="btnResetZoom" title="重設圖表縮放與平移">重設視角</button>
     <button class="primary" id="btnRegen">重新模擬走勢</button>
     <button id="btnReset">恢復預設</button>
   </div>
@@ -618,6 +633,7 @@
       </div>
 
       <div class="ohlc-bar" id="ohlcBar"></div>
+      <div class="zoom-hint">滾輪縮放 · 按住左鍵拖曳 · 雙擊重設視角</div>
 
       <div class="tv-dashboard" id="tvDashboard">
         <div class="tv-dash-header" id="dashHeader">0700.HK (W · 30EMA)</div>
@@ -674,6 +690,15 @@
   let isCustomCsv = false;
   let customTitle = "";
 
+  // 縮放與拖曳視窗狀態（viewStart 為起始索引，viewEnd 為結束索引不含）
+  const MIN_VISIBLE_BARS = 20;
+  let viewStart = 0;
+  let viewEnd = 0;
+  let isDragging = false;
+  let dragStartX = 0;
+  let dragStartViewStart = 0;
+  let dragStartViewEnd = 0;
+
   const canvas = document.getElementById("chartCanvas");
   const ctx = canvas.getContext("2d");
   const wrap = document.getElementById("chartWrap");
@@ -685,6 +710,13 @@
       maType: "EMA", maLen: 30, bandPct: 5.0,
       note: "使用預設溫斯坦參數（30 週 EMA + 5.0% 帶寬）。"
     };
+  }
+
+  function resetZoom() {
+    viewStart = 0;
+    viewEnd = analyzed.length;
+    hoverIdx = -1;
+    render();
   }
 
   function calcMA(bars, type, len) {
@@ -916,7 +948,7 @@
 
     rawBars = stockDataMap[code] || [];
     renderOverviewTable();
-    runAnalysis();
+    runAnalysis(true);
   }
 
   function splitCsvLine(line) {
@@ -1016,7 +1048,7 @@
         document.getElementById("cardSector").textContent = "CSV 真實數據";
         document.getElementById("cardNote").textContent = `已載入 ${rawBars.length} 筆原始數據（${rawBars[0].date} 至 ${rawBars[rawBars.length - 1].date}）。`;
         renderOverviewTable();
-        runAnalysis();
+        runAnalysis(true);
       } catch (err) {
         alert("CSV 解析失敗：" + err.message);
       }
@@ -1024,7 +1056,7 @@
     reader.readAsText(file, "UTF-8");
   }
 
-  function runAnalysis() {
+  function runAnalysis(shouldResetZoom = false) {
     const maType = document.getElementById("maType").value;
     const maLen = parseInt(document.getElementById("maLength").value, 10);
     const bandPct = parseFloat(document.getElementById("bandPct").value);
@@ -1035,6 +1067,11 @@
 
     const workingBars = (isCustomCsv && useWeekly) ? resampleToWeekly(rawBars) : rawBars;
     analyzed = analyzeBars(workingBars, maType, maLen, bandPct);
+
+    if (shouldResetZoom || viewEnd === 0 || viewEnd > analyzed.length) {
+      viewStart = 0;
+      viewEnd = analyzed.length;
+    }
     hoverIdx = -1;
     render();
   }
@@ -1043,7 +1080,8 @@
     const panel = document.getElementById("tvDashboard");
     panel.style.display = document.getElementById("showPanel").checked ? "block" : "none";
 
-    const item = analyzed[index >= 0 && index < analyzed.length ? index : analyzed.length - 1];
+    const fallbackIdx = Math.min(viewEnd - 1, analyzed.length - 1);
+    const item = analyzed[index >= 0 && index < analyzed.length ? index : fallbackIdx];
     if (!item) return;
 
     const p = getPreset(currentCode);
@@ -1112,20 +1150,24 @@
 
     if (!analyzed.length) return;
 
+    const start = Math.max(0, Math.min(viewStart, analyzed.length - 1));
+    const end = Math.max(start + 1, Math.min(viewEnd, analyzed.length));
+    const visible = analyzed.slice(start, end);
+
     const showRsPane = document.getElementById("showRsPane").checked;
-    const pad = { top: 44, right: 60, bottom: 18, left: 14 };
+    const pad = { top: 44, right: 60, bottom: 24, left: 14 };
     const plotW = w - pad.left - pad.right;
     const totalH = h - pad.top - pad.bottom;
 
-    // 高度分配：主圖 K 線 + 成交量 + Mansfield RS 副圖
     const priceH = showRsPane ? totalH * 0.60 : totalH * 0.78;
     const volTop = pad.top + priceH + 8;
     const volH = showRsPane ? totalH * 0.14 : totalH * 0.18;
     const rsTop = volTop + volH + 14;
     const rsH = showRsPane ? Math.max(40, h - pad.bottom - rsTop) : 0;
 
+    // 僅根據當前可視範圍計算 Y 軸極值（自動縮放）
     let minP = Infinity, maxP = -Infinity, maxV = 0;
-    analyzed.forEach(b => {
+    visible.forEach(b => {
       minP = Math.min(minP, b.low, b.lower ?? b.low);
       maxP = Math.max(maxP, b.high, b.upper ?? b.high);
       maxV = Math.max(maxV, b.volume);
@@ -1135,8 +1177,8 @@
     maxP += rangeP * 0.06;
 
     const toY = p => pad.top + ((maxP - p) / (maxP - minP)) * priceH;
-    const stepX = plotW / analyzed.length;
-    const toX = i => pad.left + (i + 0.5) * stepX;
+    const stepX = plotW / visible.length;
+    const toX = localIdx => pad.left + (localIdx + 0.5) * stepX;
 
     // 主圖網格與右側價格刻度
     ctx.strokeStyle = "rgba(54, 58, 69, 0.35)";
@@ -1167,7 +1209,7 @@
       ["upper", "lower"].forEach(key => {
         ctx.beginPath();
         let started = false;
-        analyzed.forEach((b, i) => {
+        visible.forEach((b, i) => {
           if (b[key] !== null) {
             const x = toX(i), y = toY(b[key]);
             if (!started) { ctx.moveTo(x, y); started = true; }
@@ -1180,8 +1222,9 @@
     }
 
     // K 線與成交量柱
-    const candleW = Math.max(1.5, Math.min(14, stepX * 0.65));
-    analyzed.forEach((b, i) => {
+    const candleW = Math.max(1.5, Math.min(20, stepX * 0.65));
+    visible.forEach((b, i) => {
+      const globalIdx = start + i;
       const x = toX(i);
       const yOpen = toY(b.open), yClose = toY(b.close), yHigh = toY(b.high), yLow = toY(b.low);
 
@@ -1206,7 +1249,7 @@
       const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
       ctx.fillRect(x - candleW / 2, top, candleW, bodyH);
 
-      if (showLabels && i > 0 && b.stage > 0 && b.stage !== analyzed[i - 1].stage) {
+      if (showLabels && globalIdx > 0 && b.stage > 0 && b.stage !== analyzed[globalIdx - 1].stage) {
         const label = "S" + b.stage;
         ctx.font = "bold 10px sans-serif";
         const tw = ctx.measureText(label).width + 8;
@@ -1225,7 +1268,7 @@
       ctx.lineWidth = 2;
       ctx.beginPath();
       let started = false;
-      analyzed.forEach((b, i) => {
+      visible.forEach((b, i) => {
         if (b.ma !== null) {
           const x = toX(i), y = toY(b.ma);
           if (!started) { ctx.moveTo(x, y); started = true; }
@@ -1235,11 +1278,8 @@
       ctx.stroke();
     }
 
-    // =========================================================================
-    // Mansfield RS 副圖區域（相對 ^HSI，含 0% 虛線零軸與紅綠分區）
-    // =========================================================================
+    // Mansfield RS 副圖區域
     if (showRsPane && rsH > 20) {
-      // 副圖頂部分隔線
       ctx.strokeStyle = "rgba(54, 58, 69, 0.85)";
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -1248,7 +1288,7 @@
       ctx.stroke();
 
       let minRs = 0, maxRs = 0, hasRs = false;
-      analyzed.forEach(b => {
+      visible.forEach(b => {
         if (b.rs !== null) {
           hasRs = true;
           minRs = Math.min(minRs, b.rs);
@@ -1256,12 +1296,12 @@
         }
       });
 
-      const activeItem = analyzed[hoverIdx >= 0 && hoverIdx < analyzed.length ? hoverIdx : analyzed.length - 1];
+      const activeIdx = (hoverIdx >= start && hoverIdx < end) ? hoverIdx : (end - 1);
+      const activeItem = analyzed[activeIdx];
       const rsLabelVal = (activeItem && activeItem.rs !== null)
         ? `${activeItem.rs > 0 ? "+" : ""}${activeItem.rs.toFixed(2)}%`
         : "N/A";
 
-      // 副圖左上角標題
       ctx.font = "11px ui-monospace, monospace";
       ctx.fillStyle = "#787b86";
       ctx.fillText("Mansfield RS (vs ^HSI · 52W): ", pad.left + 4, rsTop + 10);
@@ -1278,7 +1318,6 @@
         const toRsY = val => rsPadTop + ((maxRs - val) / (maxRs - minRs)) * rsPlotH;
         const zeroY = toRsY(0);
 
-        // 0% 虛線零軸
         ctx.save();
         ctx.setLineDash([4, 4]);
         ctx.strokeStyle = "rgba(209, 212, 220, 0.5)";
@@ -1289,7 +1328,6 @@
         ctx.stroke();
         ctx.restore();
 
-        // 右側 RS 刻度（最大值、0%、最小值）
         ctx.fillStyle = "#787b86";
         ctx.font = "10px ui-monospace, monospace";
         ctx.fillText(`${maxRs > 0 ? "+" : ""}${maxRs.toFixed(0)}%`, w - pad.right + 6, rsPadTop + 6);
@@ -1298,9 +1336,8 @@
         ctx.fillStyle = "#787b86";
         ctx.fillText(`${minRs.toFixed(0)}%`, w - pad.right + 6, rsPadTop + rsPlotH + 2);
 
-        // 建立曲線路徑並用 Clip 分別繪製零軸上方（綠）與下方（紅）
         const rsPoints = [];
-        analyzed.forEach((b, i) => {
+        visible.forEach((b, i) => {
           if (b.rs !== null) rsPoints.push({ x: toX(i), y: toRsY(b.rs) });
         });
 
@@ -1311,7 +1348,6 @@
             ctx.rect(pad.left, clipY, plotW, clipH);
             ctx.clip();
 
-            // 填充區域
             ctx.beginPath();
             ctx.moveTo(rsPoints[0].x, zeroY);
             rsPoints.forEach(pt => ctx.lineTo(pt.x, pt.y));
@@ -1320,7 +1356,6 @@
             ctx.fillStyle = fillColor;
             ctx.fill();
 
-            // 曲線描邊
             ctx.beginPath();
             rsPoints.forEach((pt, idx) => {
               if (idx === 0) ctx.moveTo(pt.x, pt.y);
@@ -1336,13 +1371,13 @@
           drawClippedRs(zeroY, Math.max(0, rsPadTop + rsPlotH - zeroY + 2), "#ef5350", "rgba(239, 83, 80, 0.22)");
         }
 
-        // 懸停高光圓點
-        if (hoverIdx >= 0 && hoverIdx < analyzed.length && analyzed[hoverIdx].rs !== null) {
-          const hx = toX(hoverIdx);
-          const hy = toRsY(analyzed[hoverIdx].rs);
+        const localHover = hoverIdx - start;
+        if (localHover >= 0 && localHover < visible.length && visible[localHover].rs !== null) {
+          const hx = toX(localHover);
+          const hy = toRsY(visible[localHover].rs);
           ctx.beginPath();
           ctx.arc(hx, hy, 3.5, 0, Math.PI * 2);
-          ctx.fillStyle = analyzed[hoverIdx].rs >= 0 ? "#26a69a" : "#ef5350";
+          ctx.fillStyle = visible[localHover].rs >= 0 ? "#26a69a" : "#ef5350";
           ctx.fill();
           ctx.strokeStyle = "#ffffff";
           ctx.lineWidth = 1;
@@ -1351,10 +1386,11 @@
       }
     }
 
-    // 十字準星（貫穿主圖與副圖）
-    if (hoverIdx >= 0 && hoverIdx < analyzed.length) {
-      const b = analyzed[hoverIdx];
-      const x = toX(hoverIdx), y = toY(b.close);
+    // 十字準星
+    const localHover = hoverIdx - start;
+    if (localHover >= 0 && localHover < visible.length && !isDragging) {
+      const b = visible[localHover];
+      const x = toX(localHover), y = toY(b.close);
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = "rgba(209, 212, 220, 0.45)";
@@ -1371,7 +1407,88 @@
     updateDashboard(hoverIdx);
   }
 
+  // =========================================================================
+  // 滾輪縮放 (Zoom) 與左鍵拖曳 (Pan) 事件
+  // =========================================================================
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (!analyzed.length) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const plotW = rect.width - 14 - 60;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - 14) / plotW));
+
+    const currentCount = viewEnd - viewStart;
+    const zoomFactor = e.deltaY < 0 ? 0.84 : 1.18;
+    const minBars = Math.min(MIN_VISIBLE_BARS, analyzed.length);
+    const newCount = Math.max(minBars, Math.min(analyzed.length, Math.round(currentCount * zoomFactor)));
+
+    const anchorIdx = viewStart + ratio * currentCount;
+    let newStart = Math.round(anchorIdx - ratio * newCount);
+    newStart = Math.max(0, Math.min(analyzed.length - newCount, newStart));
+
+    viewStart = newStart;
+    viewEnd = newStart + newCount;
+
+    const localIdx = Math.floor(ratio * newCount);
+    hoverIdx = Math.max(viewStart, Math.min(viewEnd - 1, viewStart + localIdx));
+    render();
+  }, { passive: false });
+
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || !analyzed.length) return;
+    isDragging = true;
+    dragStartX = e.clientX;
+    dragStartViewStart = viewStart;
+    dragStartViewEnd = viewEnd;
+    canvas.classList.add("dragging");
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!isDragging) return;
+    const rect = canvas.getBoundingClientRect();
+    const plotW = Math.max(1, rect.width - 14 - 60);
+    const count = dragStartViewEnd - dragStartViewStart;
+    const dx = e.clientX - dragStartX;
+    const shift = Math.round((-dx / plotW) * count);
+
+    let newStart = dragStartViewStart + shift;
+    newStart = Math.max(0, Math.min(analyzed.length - count, newStart));
+    viewStart = newStart;
+    viewEnd = newStart + count;
+    render();
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!isDragging) return;
+    isDragging = false;
+    canvas.classList.remove("dragging");
+    render();
+  });
+
+  canvas.addEventListener("dblclick", resetZoom);
+
+  canvas.addEventListener("mousemove", (e) => {
+    if (isDragging || !analyzed.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const plotW = rect.width - 14 - 60;
+    const visibleCount = viewEnd - viewStart;
+    const localIdx = Math.floor(((x - 14) / plotW) * visibleCount);
+    hoverIdx = (localIdx >= 0 && localIdx < visibleCount) ? (viewStart + localIdx) : -1;
+    render();
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    if (!isDragging) {
+      hoverIdx = -1;
+      render();
+    }
+  });
+
+  // 其他 UI 事件
   document.getElementById("stockSelect").addEventListener("change", (e) => selectStock(e.target.value));
+  document.getElementById("btnResetZoom").addEventListener("click", resetZoom);
 
   document.getElementById("btnRegen").addEventListener("click", () => {
     isRealData = false;
@@ -1385,7 +1502,7 @@
       document.getElementById(id).checked = true;
     });
     if (!isCustomCsv) selectStock(currentCode);
-    else runAnalysis();
+    else runAnalysis(true);
   });
 
   document.querySelectorAll(".filter-btn").forEach(btn => {
@@ -1422,19 +1539,9 @@
   });
 
   ["maType", "maLength", "bandPct", "resampleWeekly", "showColorBars", "showMa", "showBand", "showLabels", "showRsPane", "showPanel"].forEach(id => {
-    document.getElementById(id).addEventListener("input", runAnalysis);
+    document.getElementById(id).addEventListener("input", () => runAnalysis(false));
   });
 
-  canvas.addEventListener("mousemove", e => {
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const plotW = rect.width - 14 - 60;
-    const idx = Math.floor(((x - 14) / plotW) * analyzed.length);
-    hoverIdx = (idx >= 0 && idx < analyzed.length) ? idx : -1;
-    render();
-  });
-
-  canvas.addEventListener("mouseleave", () => { hoverIdx = -1; render(); });
   window.addEventListener("resize", render);
 
   async function initApp() {
