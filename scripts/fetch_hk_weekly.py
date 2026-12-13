@@ -1,5 +1,3 @@
-import csv
-import io
 import json
 import os
 import time
@@ -20,17 +18,11 @@ RS_LEN = 52           # Mansfield RS 基準週數
 BATCH_SIZE = 60       # yfinance 每次批次下載數量
 MAX_OUTPUT = 600      # 容納全部 500+ 隻港股通
 
-# 港交所官方南向港股通（滬港通 + 深港通）固定 CSV 直連網址
-HKEX_CSV_URLS = [
-    "https://www.hkex.com.hk/-/media/HKEX-Market/Mutual-Market/Stock-Connect/Eligible-Stocks/View-All-Eligible-Securities_Files/SEHK_Securities.csv",
-    "https://www.hkex.com.hk/-/media/HKEX-Market/Mutual-Market/Stock-Connect/Eligible-Stocks/View-All-Eligible-Securities_Files/SEHK_SZSE_Securities.csv",
-]
-
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Referer": "https://www.szse.cn/szhk/hkbussiness/underlylist/index.html"
 }
 
-# 萬一官方網址變動時的保底清單，確保 Actions 不會報錯中斷
 FALLBACK_GGT = {
     "0700.HK": "騰訊控股", "9988.HK": "阿里巴巴-W", "3690.HK": "美團-W", "1810.HK": "小米集團-W",
     "9618.HK": "京東集團-SW", "9999.HK": "網易-S", "1024.HK": "快手-W", "9888.HK": "百度集團-SW",
@@ -44,45 +36,49 @@ FALLBACK_GGT = {
     "3033.HK": "南方恒生科技"
 }
 
-def get_hkex_southbound_tickers():
-    """直接下載港交所官方滬/深港股通 CSV 檔案取得 500+ 隻名單"""
-    print("正在直接下載港交所 (HKEX) 官方港股通 CSV 名單...")
+def get_szse_ggt_tickers():
+    """從深交所官方 API 抓取完整 550+ 隻港股通標的清單"""
+    print("正在從深交所官方 API 抓取完整港股通名單...")
     tickers = {}
+    page = 1
 
-    for url in HKEX_CSV_URLS:
-        try:
-            r = requests.get(url, headers=HEADERS, timeout=25)
+    try:
+        while True:
+            url = (
+                "https://www.szse.cn/api/report/ShowReport/data"
+                f"?SHOWTYPE=JSON&CATALOGID=SGT_GGTBDQD&TABKEY=tab1&PAGENO={page}&PAGESIZE=100"
+            )
+            r = requests.get(url, headers=HEADERS, timeout=20)
             r.raise_for_status()
-            # 港交所 CSV 通常為 UTF-16LE (Tab 分隔) 或 UTF-8
-            try:
-                text = r.content.decode("utf-16")
-            except UnicodeDecodeError:
-                text = r.content.decode("utf-8-sig", errors="ignore")
+            js = r.json()
 
-            delimiter = "\t" if "\t" in text[:1000] else ","
-            reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-            for row in reader:
-                if len(row) < 3:
-                    continue
-                code_str = ""
-                name_str = ""
-                for idx_col, cell in enumerate(row[:3]):
-                    c = cell.strip().replace('"', '').lstrip("0")
-                    if c.isdigit() and 1 <= int(c) <= 99999:
-                        code_str = f"{int(c):04d}.HK"
-                        if idx_col + 1 < len(row):
-                            name_str = row[idx_col + 1].strip().replace('"', '')
-                        break
-                if code_str and code_str not in tickers:
-                    tickers[code_str] = name_str or code_str
-        except Exception as e:
-            print(f"  -> 下載 {url} 失敗: {e}")
+            if not js or not isinstance(js, list):
+                break
 
-    if len(tickers) > 50:
-        print(f"成功從港交所取得 {len(tickers)} 隻港股通標的！")
+            rows = js[0].get("data", [])
+            if not rows:
+                break
+
+            for row in rows:
+                raw_code = str(row.get("zqdm", "")).strip()
+                name = str(row.get("zqjc", "")).strip()
+                if raw_code.isdigit():
+                    yf_code = f"{int(raw_code):04d}.HK"
+                    tickers[yf_code] = name or yf_code
+
+            page_count = int(js[0].get("metadata", {}).get("pagecount", 1))
+            if page >= page_count:
+                break
+            page += 1
+            time.sleep(0.2)
+    except Exception as e:
+        print(f"深交所 API 抓取失敗: {e}")
+
+    if len(tickers) > 100:
+        print(f"成功取得 {len(tickers)} 隻完整港股通標的！")
         return tickers
 
-    print("港交所直連未取得名單，自動切換至內建核心港股通清單。")
+    print("未取得完整名單，退回內建核心港股通清單。")
     return FALLBACK_GGT.copy()
 
 def calc_weinstein_and_rs(df, hsi_series):
@@ -151,7 +147,7 @@ def df_to_bars(df):
 
 def main():
     hkt = timezone(timedelta(hours=8))
-    ggt_map = get_hkex_southbound_tickers()
+    ggt_map = get_szse_ggt_tickers()
 
     print(f"正在下載基準指數 {BENCHMARK} 週線...")
     hsi_df = yf.Ticker(BENCHMARK).history(period="3y", interval="1wk", auto_adjust=True)
