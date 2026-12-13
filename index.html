@@ -215,7 +215,7 @@
       <div class="ohlc-bar" id="ohlcBar"></div>
       <div class="zoom-hint">滾輪縮放 · 按住左鍵拖曳 · 雙擊重設視角</div>
       <div class="tv-dashboard" id="tvDashboard">
-        <div class="tv-dash-header" id="dashHeader">0700.HK (W · 30EMA)</div>
+       <div class="tv-dash-header" id="dashHeader" style="cursor:grab;">0700.HK (W · 30EMA)</div>
         <div class="tv-dash-row"><span class="tv-dash-label">當前階段</span><span class="tv-dash-val stage-pill" id="dashStage">-</span></div>
         <div class="tv-dash-row"><span class="tv-dash-label">均線方向</span><span class="tv-dash-val" id="dashDir">-</span></div>
         <div class="tv-dash-row"><span class="tv-dash-label">價格偏離度</span><span class="tv-dash-val" id="dashDev">-</span></div>
@@ -768,7 +768,45 @@
     populateSelect();
     selectStock(firstCode);
   }
+(function enableDashboardDrag() {
+  const dash = document.getElementById("tvDashboard");
+  const header = document.getElementById("dashHeader");
+  const parent = document.getElementById("chartWrap");
+  if (!dash || !header || !parent) return;
 
+  let dragging = false, offsetX = 0, offsetY = 0;
+
+  header.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    dragging = true;
+    header.style.cursor = "grabbing";
+    const rect = dash.getBoundingClientRect();
+    offsetX = e.clientX - rect.left;
+    offsetY = e.clientY - rect.top;
+    dash.style.right = "auto";
+    dash.style.left = (rect.left - parent.getBoundingClientRect().left) + "px";
+    dash.style.top = (rect.top - parent.getBoundingClientRect().top) + "px";
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const pRect = parent.getBoundingClientRect();
+    const dRect = dash.getBoundingClientRect();
+    let newLeft = e.clientX - pRect.left - offsetX;
+    let newTop = e.clientY - pRect.top - offsetY;
+    newLeft = Math.max(0, Math.min(pRect.width - dRect.width, newLeft));
+    newTop = Math.max(0, Math.min(pRect.height - dRect.height, newTop));
+    dash.style.left = newLeft + "px";
+    dash.style.top = newTop + "px";
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    header.style.cursor = "grab";
+  });
+})();       
   initApp();
 </script>
 </body>
