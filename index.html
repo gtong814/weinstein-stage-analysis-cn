@@ -256,6 +256,16 @@
     return STOCK_PRESETS[code] || { name: code, sector: "港股通", basePrice: 50, vol: 0.03, maType: "EMA", maLen: 30, bandPct: 5.0, note: "使用預設溫斯坦參數（30 週 EMA + 5.0% 帶寬）。" };
   }
 
+  function getWeekFridayLabel(mondayStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(mondayStr || "").trim());
+    if (!m) return "";
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 4));
+    if (isNaN(dt.getTime())) return "";
+    const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(dt.getUTCDate()).padStart(2, "0");
+    return `${mm}-${dd}`;
+  }
+
   function resetZoom() { viewStart = 0; viewEnd = analyzed.length; hoverIdx = -1; render(); }
 
   function normalizeHkTicker(raw) {
@@ -542,7 +552,8 @@
     const item = analyzed[index >= 0 && index < analyzed.length ? index : fallbackIdx];
     if (!item) return;
     const p = getPreset(currentCode), titleLabel = isCustomCsv ? customTitle : currentCode;
-    const tfLabel = (!isCustomCsv || document.getElementById("resampleWeekly").checked) ? "W" : "原始";
+    const isWeeklyView = (!isCustomCsv || document.getElementById("resampleWeekly").checked);
+    const tfLabel = isWeeklyView ? "W" : "原始";
     const maType = document.getElementById("maType").value, maLen = document.getElementById("maLength").value, bandPct = parseFloat(document.getElementById("bandPct").value);
     document.getElementById("dashHeader").textContent = `${titleLabel} (${tfLabel} · ${maLen}${maType})`;
     const stageEl = document.getElementById("dashStage");
@@ -557,9 +568,11 @@
     else { rsEl.textContent = "N/A"; rsEl.style.color = "#999"; }
     const volEl = document.getElementById("dashVol");
     volEl.textContent = item.volume > 0 ? item.volRatio.toFixed(2) + "x" : "N/A"; volEl.style.color = item.volRatio >= 1.5 ? "#26a69a" : "#d1d4dc";
+    const friShort = isWeeklyView ? getWeekFridayLabel(item.date) : "";
+    const dateDisplay = friShort ? `${item.date} (週收 ${friShort})` : item.date;
     document.getElementById("ohlcBar").innerHTML = `
       <span><b>${isCustomCsv ? customTitle : currentCode + (p.name !== currentCode ? " " + p.name : "")}</b></span>
-      <span>日期 <b>${item.date}</b></span><span>開 <b>${item.open.toFixed(2)}</b></span><span>高 <b>${item.high.toFixed(2)}</b></span>
+      <span>日期 <b>${dateDisplay}</b></span><span>開 <b>${item.open.toFixed(2)}</b></span><span>高 <b>${item.high.toFixed(2)}</b></span>
       <span>低 <b>${item.low.toFixed(2)}</b></span><span>收 <b>${item.close.toFixed(2)}</b></span><span>MA <b>${item.ma ? item.ma.toFixed(2) : "-"}</b></span>
     `;
   }
@@ -672,7 +685,10 @@
       const b = visible[localHover], x = toX(localHover), y = toY(b.close);
       ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = "rgba(209, 212, 220, 0.45)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, axisY); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke(); ctx.restore();
-      const hoverDate = b.date || ""; ctx.font = "11px ui-monospace, monospace"; const pillW = ctx.measureText(hoverDate).width + 14;
+      const isWeeklyView = (!isCustomCsv || document.getElementById("resampleWeekly").checked);
+      const friShort = isWeeklyView ? getWeekFridayLabel(b.date) : "";
+      const hoverDate = friShort ? `${b.date} (收${friShort})` : (b.date || "");
+      ctx.font = "11px ui-monospace, monospace"; const pillW = ctx.measureText(hoverDate).width + 14;
       const pillX = Math.max(pad.left, Math.min(w - pad.right - pillW, x - pillW / 2));
       ctx.fillStyle = "#2962ff"; ctx.fillRect(pillX, axisY + 2, pillW, 20);
       ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.fillText(hoverDate, pillX + pillW / 2, axisY + 16); ctx.textAlign = "left";
