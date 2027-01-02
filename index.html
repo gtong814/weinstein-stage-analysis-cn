@@ -56,6 +56,7 @@
     .stock-card-title { font-size: 14px; font-weight: 600; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .sector-tag { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: #2a2e39; color: #9db2ce; white-space: nowrap; }
     .stock-card-note { color: var(--text-muted); line-height: 1.45; word-break: break-all; }
+    .stock-card-note.warn { color: #ffa500; }
     .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); margin-bottom: 8px; font-weight: 600; }
     .control-group { display: flex; flex-direction: column; gap: 11px; }
     .control-item { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
@@ -105,7 +106,7 @@
     <select id="stockSelect" class="ticker-select" title="選擇港股通標的"></select>
     <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none" />
     <button class="csv-btn" id="btnImportCsv">📂 匯入 CSV</button>
-    <button id="btnResetZoom" title="重設圖表縮放與平移">重設視角</button>
+    <button id="btnResetZoom" title="重設圖表縮放、平移與面板位置">重設視角</button>
     <button class="primary" id="btnRegen">重新模擬走勢</button>
     <button id="btnReset">恢復預設</button>
   </div>
@@ -244,7 +245,7 @@
 
   let stockDataMap = {}, benchmarkCloses = {}, isRealData = false, lastUpdatedText = "";
   let currentCode = "0700.HK", stageFilter = "all";
-  let rawBars = [], analyzed = [], hoverIdx = -1, isCustomCsv = false, customTitle = "";
+  let rawBars = [], analyzed = [], hoverIdx = -1, lastMouseX = null, isCustomCsv = false, customTitle = "";
 
   const MIN_VISIBLE_BARS = 20;
   let viewStart = 0, viewEnd = 0, isDragging = false, dragStartX = 0, dragStartViewStart = 0, dragStartViewEnd = 0;
@@ -256,17 +257,37 @@
     return STOCK_PRESETS[code] || { name: code, sector: "港股通", basePrice: 50, vol: 0.03, maType: "EMA", maLen: 30, bandPct: 5.0, note: "使用預設溫斯坦參數（30 週 EMA + 5.0% 帶寬）。" };
   }
 
-  function getWeekFridayLabel(mondayStr) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(mondayStr || "").trim());
-    if (!m) return "";
-    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 4));
-    if (isNaN(dt.getTime())) return "";
-    const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
-    const dd = String(dt.getUTCDate()).padStart(2, "0");
-    return `${mm}-${dd}`;
+  function setCardNote(msg, isWarn = false) {
+    const el = document.getElementById("cardNote");
+    el.textContent = msg;
+    el.classList.toggle("warn", isWarn);
   }
 
-  function resetZoom() { viewStart = 0; viewEnd = analyzed.length; hoverIdx = -1; render(); }
+  function getWeekFridayLabel(dateStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || "").trim());
+    if (!m) return "";
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (isNaN(dt.getTime())) return "";
+    const dow = dt.getUTCDay();
+    const diffToFri = (5 - dow + 7) % 7;
+    const fri = new Date(dt.getTime() + diffToFri * 86400000);
+    return `${String(fri.getUTCMonth() + 1).padStart(2, "0")}-${String(fri.getUTCDate()).padStart(2, "0")}`;
+  }
+
+  function resetDashboardPosition() {
+    const panel = document.getElementById("tvDashboard");
+    panel.style.left = "";
+    panel.style.top = "";
+    panel.style.right = "";
+  }
+
+  function resetZoom() {
+    viewStart = 0;
+    viewEnd = analyzed.length;
+    hoverIdx = -1;
+    resetDashboardPosition();
+    render();
+  }
 
   function normalizeHkTicker(raw) {
     const cleaned = String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
@@ -297,7 +318,7 @@
       return;
     }
 
-    alert(`目前數據檔（共 ${Object.keys(stockDataMap).length} 隻）未包含 ${code}；如需加入，可將 ${code} 加入 data/tickers.json 後重新執行 Action。`);
+    setCardNote(`目前數據檔（共 ${Object.keys(stockDataMap).length} 隻）未包含 ${code}；可加入 data/tickers.json 後重新執行 Action。`, true);
   }
 
   function calcMA(bars, type, len) {
@@ -319,13 +340,23 @@
   }
 
   function calcMansfieldRS(bars, benchMap, rsLen = 52) {
+    const benchEntries = Object.keys(benchMap || {}).sort().map(d => ({ date: d, close: benchMap[d] }));
+    let bPtr = 0, lastBench = null;
     const rawRs = new Array(bars.length).fill(null);
-    let lastBench = null;
+
     for (let i = 0; i < bars.length; i++) {
-      const bClose = benchMap[bars[i].date];
-      if (bClose && bClose > 0) lastBench = bClose;
+      const d = bars[i].date;
+      if (benchMap && benchMap[d] > 0) {
+        lastBench = benchMap[d];
+      } else if (benchEntries.length) {
+        while (bPtr < benchEntries.length && benchEntries[bPtr].date <= d) {
+          if (benchEntries[bPtr].close > 0) lastBench = benchEntries[bPtr].close;
+          bPtr++;
+        }
+      }
       if (lastBench) rawRs[i] = bars[i].close / lastBench;
     }
+
     const mrs = new Array(bars.length).fill(null);
     for (let i = 0; i < bars.length; i++) {
       if (rawRs[i] === null || i < rsLen - 1) continue;
@@ -448,7 +479,7 @@
     const p = getPreset(code);
     document.getElementById("cardName").textContent = `${code} ${p.name !== code ? p.name : ""}`.trim();
     document.getElementById("cardSector").textContent = isRealData ? `${p.sector} · 真實數據` : `${p.sector} · 模擬`;
-    document.getElementById("cardNote").textContent = isRealData ? `${p.note}（更新於 ${lastUpdatedText}）` : p.note;
+    setCardNote(isRealData ? `${p.note}（更新於 ${lastUpdatedText}）` : p.note, false);
     document.getElementById("maType").value = p.maType;
     document.getElementById("maLength").value = p.maLen;
     document.getElementById("bandPct").value = p.bandPct;
@@ -515,7 +546,7 @@
         key = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
       } else key = String(b.idx);
       if (!groups.has(key)) groups.set(key, { date: b.date, ts: b.ts, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume });
-      else { const g = groups.get(key); g.high = Math.max(g.high, b.high); g.low = Math.min(g.low, b.low); g.close = b.close; g.date = b.date; g.volume += b.volume; }
+      else { const g = groups.get(key); g.high = Math.max(g.high, b.high); g.low = Math.min(g.low, b.low); g.close = b.close; g.date = b.date; g.ts = b.ts; g.volume += b.volume; }
     });
     return Array.from(groups.values()).map((b, i) => ({ ...b, idx: i }));
   }
@@ -528,304 +559,362 @@
         rawBars = parseCsvData(e.target.result); isCustomCsv = true; customTitle = file.name.replace(/\.csv$/i, "");
         document.getElementById("cardName").textContent = customTitle;
         document.getElementById("cardSector").textContent = "CSV 真實數據";
-        document.getElementById("cardNote").textContent = `已載入 ${rawBars.length} 筆原始數據（${rawBars[0].date} 至 ${rawBars[rawBars.length - 1].date}）。`;
+        setCardNote(`已載入 ${rawBars.length} 筆原始數據（${rawBars[0].date} 至 ${rawBars[rawBars.length - 1].date}）。`, false);
         renderOverviewTable(); runAnalysis(true);
-      } catch (err) { alert("CSV 解析失敗：" + err.message); }
+      } catch (err) { setCardNote("CSV 解析失敗：" + err.message, true); }
     };
     reader.readAsText(file, "UTF-8");
   }
 
   function runAnalysis(shouldResetZoom = false) {
-    const maType = document.getElementById("maType").value, maLen = parseInt(document.getElementById("maLength").value, 10);
-    const bandPct = parseFloat(document.getElementById("bandPct").value), useWeekly = document.getElementById("resampleWeekly").checked;
+    const maType = document.getElementById("maType").value;
+    const maLen = parseInt(document.getElementById("maLength").value, 10);
+    const bandPct = parseFloat(document.getElementById("bandPct").value);
+    const doResample = document.getElementById("resampleWeekly").checked;
+
     document.getElementById("valMaLen").textContent = maLen;
     document.getElementById("valBand").textContent = bandPct.toFixed(1) + "%";
-    const workingBars = (isCustomCsv && useWeekly) ? resampleToWeekly(rawBars) : rawBars;
-    analyzed = analyzeBars(workingBars, maType, maLen, bandPct);
-    if (shouldResetZoom || viewEnd === 0 || viewEnd > analyzed.length) { viewStart = 0; viewEnd = analyzed.length; }
-    hoverIdx = -1; render();
+
+    const inputBars = (isCustomCsv && doResample) ? resampleToWeekly(rawBars) : rawBars;
+    analyzed = analyzeBars(inputBars, maType, maLen, bandPct);
+
+    if (shouldResetZoom || viewEnd === 0 || viewEnd > analyzed.length) {
+      viewStart = 0;
+      viewEnd = analyzed.length;
+    }
+
+    const titleCode = isCustomCsv ? customTitle : currentCode;
+    document.getElementById("dashHeader").textContent = `${titleCode} (W · ${maLen}${maType})`;
+    updateDashboardPanel(analyzed.length - 1);
+    render();
   }
 
-  function updateDashboard(index) {
-    document.getElementById("tvDashboard").style.display = document.getElementById("showPanel").checked ? "block" : "none";
-    const fallbackIdx = Math.min(viewEnd - 1, analyzed.length - 1);
-    const item = analyzed[index >= 0 && index < analyzed.length ? index : fallbackIdx];
-    if (!item) return;
-    const p = getPreset(currentCode), titleLabel = isCustomCsv ? customTitle : currentCode;
-    const isWeeklyView = (!isCustomCsv || document.getElementById("resampleWeekly").checked);
-    const tfLabel = isWeeklyView ? "W" : "原始";
-    const maType = document.getElementById("maType").value, maLen = document.getElementById("maLength").value, bandPct = parseFloat(document.getElementById("bandPct").value);
-    document.getElementById("dashHeader").textContent = `${titleLabel} (${tfLabel} · ${maLen}${maType})`;
+  function updateDashboardPanel(idx) {
+    const showPanel = document.getElementById("showPanel").checked;
+    document.getElementById("tvDashboard").style.display = showPanel ? "block" : "none";
+    if (!analyzed.length || idx < 0 || idx >= analyzed.length) return;
+
+    const bar = analyzed[idx];
     const stageEl = document.getElementById("dashStage");
-    stageEl.textContent = STAGE_DESC[item.stage]; stageEl.style.background = item.stage ? COLORS[item.stage] : "#555"; stageEl.style.color = item.stage === 1 ? "#111" : "#fff";
+    stageEl.textContent = STAGE_DESC[bar.stage] || "未確認";
+    stageEl.style.background = bar.stage ? COLORS[bar.stage] : "#555";
+    stageEl.style.color = bar.stage === 1 ? "#111" : "#fff";
+
     const dirEl = document.getElementById("dashDir");
-    dirEl.textContent = item.maDir === 1 ? "向上 ↗" : item.maDir === -1 ? "向下 ↘" : "走平 →"; dirEl.style.color = item.maDir === 1 ? "#26a69a" : item.maDir === -1 ? "#ef5350" : "#999";
+    dirEl.textContent = bar.maDir === 1 ? "向上 ↗" : bar.maDir === -1 ? "向下 ↘" : "走平 →";
+    dirEl.style.color = bar.maDir === 1 ? "#26a69a" : bar.maDir === -1 ? "#ef5350" : "#999";
+
     const devEl = document.getElementById("dashDev");
-    if (item.ma) { const dev = ((item.close - item.ma) / item.ma) * 100; devEl.textContent = (dev > 0 ? "+" : "") + dev.toFixed(2) + "%"; devEl.style.color = dev > bandPct ? "#26a69a" : dev < -bandPct ? "#ef5350" : "#fff"; }
-    else { devEl.textContent = "N/A"; devEl.style.color = "#999"; }
+    if (bar.ma !== null) {
+      const dev = ((bar.close - bar.ma) / bar.ma) * 100;
+      const bandPct = parseFloat(document.getElementById("bandPct").value);
+      devEl.textContent = `${dev > 0 ? "+" : ""}${dev.toFixed(2)}%`;
+      devEl.style.color = dev > bandPct ? "#26a69a" : dev < -bandPct ? "#ef5350" : "#d1d4dc";
+    } else {
+      devEl.textContent = "N/A";
+      devEl.style.color = "#787b86";
+    }
+
     const rsEl = document.getElementById("dashRs");
-    if (item.rs !== null) { const arrow = item.rsDir === 1 ? " ↗" : item.rsDir === -1 ? " ↘" : ""; rsEl.textContent = `${item.rs > 0 ? "+" : ""}${item.rs.toFixed(2)}%${arrow}`; rsEl.style.color = item.rs >= 0 ? "#26a69a" : "#ef5350"; }
-    else { rsEl.textContent = "N/A"; rsEl.style.color = "#999"; }
+    rsEl.innerHTML = formatRsHtml(bar.rs, bar.rsDir);
+
     const volEl = document.getElementById("dashVol");
-    volEl.textContent = item.volume > 0 ? item.volRatio.toFixed(2) + "x" : "N/A"; volEl.style.color = item.volRatio >= 1.5 ? "#26a69a" : "#d1d4dc";
-    const friShort = isWeeklyView ? getWeekFridayLabel(item.date) : "";
-    const dateDisplay = friShort ? `${item.date} (週收 ${friShort})` : item.date;
-    document.getElementById("ohlcBar").innerHTML = `
-      <span><b>${isCustomCsv ? customTitle : currentCode + (p.name !== currentCode ? " " + p.name : "")}</b></span>
-      <span>日期 <b>${dateDisplay}</b></span><span>開 <b>${item.open.toFixed(2)}</b></span><span>高 <b>${item.high.toFixed(2)}</b></span>
-      <span>低 <b>${item.low.toFixed(2)}</b></span><span>收 <b>${item.close.toFixed(2)}</b></span><span>MA <b>${item.ma ? item.ma.toFixed(2) : "-"}</b></span>
-    `;
+    volEl.textContent = bar.volume > 0 ? `${bar.volRatio.toFixed(2)}x` : "N/A";
+    volEl.style.color = bar.volRatio >= 1.5 ? "#26a69a" : "#d1d4dc";
   }
 
   function render() {
-    const dpr = window.devicePixelRatio || 1, w = wrap.clientWidth, h = wrap.clientHeight;
-    canvas.width = w * dpr; canvas.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#131722"; ctx.fillRect(0, 0, w, h);
+    const dpr = window.devicePixelRatio || 1;
+    const rect = wrap.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    if (w <= 0 || h <= 0) return;
+
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.fillStyle = "#131722";
+    ctx.fillRect(0, 0, w, h);
     if (!analyzed.length) return;
-    const start = Math.max(0, Math.min(viewStart, analyzed.length - 1)), end = Math.max(start + 1, Math.min(viewEnd, analyzed.length)), visible = analyzed.slice(start, end);
-    const showRsPane = document.getElementById("showRsPane").checked, pad = { top: 44, right: 60, bottom: 28, left: 14 };
-    const plotW = w - pad.left - pad.right, axisY = h - pad.bottom, totalH = axisY - pad.top;
-    const priceH = showRsPane ? totalH * 0.60 : totalH * 0.78, volTop = pad.top + priceH + 8, volH = showRsPane ? totalH * 0.14 : totalH * 0.18;
-    const rsTop = volTop + volH + 14, rsH = showRsPane ? Math.max(40, axisY - rsTop) : 0;
 
-    let minP = Infinity, maxP = -Infinity, maxV = 0;
-    visible.forEach(b => { minP = Math.min(minP, b.low, b.lower ?? b.low); maxP = Math.max(maxP, b.high, b.upper ?? b.high); maxV = Math.max(maxV, b.volume); });
-    const rangeP = (maxP - minP) || 1; minP -= rangeP * 0.06; maxP += rangeP * 0.06;
-    const toY = p => pad.top + ((maxP - p) / (maxP - minP)) * priceH, stepX = plotW / visible.length, toX = i => pad.left + (i + 0.5) * stepX;
+    const showColorBars = document.getElementById("showColorBars").checked;
+    const showMa = document.getElementById("showMa").checked;
+    const showBand = document.getElementById("showBand").checked;
+    const showLabels = document.getElementById("showLabels").checked;
+    const showRsPane = document.getElementById("showRsPane").checked;
 
-    const maxTicks = Math.max(2, Math.floor(plotW / 90)), tickStep = Math.max(1, Math.ceil(visible.length / maxTicks)), showFullDate = visible.length <= 40;
-    ctx.strokeStyle = "rgba(54, 58, 69, 0.8)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad.left, axisY); ctx.lineTo(w - pad.right, axisY); ctx.stroke();
-    ctx.font = "11px ui-monospace, monospace"; ctx.textAlign = "center";
-    for (let i = 0; i < visible.length; i += tickStep) {
-      const x = toX(i), rawDate = visible[i].date || "", label = showFullDate ? rawDate : rawDate.slice(0, 7);
-      ctx.strokeStyle = "rgba(54, 58, 69, 0.22)"; ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, axisY); ctx.stroke();
-      ctx.strokeStyle = "rgba(120, 123, 134, 0.6)"; ctx.beginPath(); ctx.moveTo(x, axisY); ctx.lineTo(x, axisY + 4); ctx.stroke();
-      ctx.fillStyle = "#787b86"; ctx.fillText(label, x, axisY + 17);
-    }
+    const padLeft = 14, padRight = 64, padTop = 36, padBottom = 26;
+    const chartW = Math.max(10, w - padLeft - padRight);
+    const totalPlotH = Math.max(40, h - padTop - padBottom);
+    const rsPaneH = showRsPane ? Math.min(115, Math.max(80, totalPlotH * 0.24)) : 0;
+    const paneGap = showRsPane ? 14 : 0;
+    const priceH = Math.max(30, totalPlotH - rsPaneH - paneGap);
+    const rsTop = padTop + priceH + paneGap;
+
+    const start = Math.max(0, Math.floor(viewStart));
+    const end = Math.min(analyzed.length, Math.ceil(viewEnd));
+    const visible = analyzed.slice(start, end);
+    if (!visible.length) return;
+
+    let minP = Infinity, maxP = -Infinity;
+    visible.forEach(b => {
+      minP = Math.min(minP, b.low); maxP = Math.max(maxP, b.high);
+      if (showBand && b.lower !== null) minP = Math.min(minP, b.lower);
+      if (showBand && b.upper !== null) maxP = Math.max(maxP, b.upper);
+      if (showMa && b.ma !== null) { minP = Math.min(minP, b.ma); maxP = Math.max(maxP, b.ma); }
+    });
+    if (minP === maxP) { minP *= 0.95; maxP *= 1.05; }
+    const pPad = (maxP - minP) * 0.08;
+    minP -= pPad; maxP += pPad;
+
+    const xOf = (i) => padLeft + ((i - start + 0.5) / visible.length) * chartW;
+    const yOfP = (p) => padTop + (1 - (p - minP) / (maxP - minP)) * priceH;
+    const candleW = Math.max(2, Math.min(14, (chartW / visible.length) * 0.65));
+
+    ctx.strokeStyle = "rgba(54, 58, 69, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillStyle = "#787b86";
     ctx.textAlign = "left";
-
-    ctx.strokeStyle = "rgba(54, 58, 69, 0.35)"; ctx.fillStyle = "#787b86";
+    ctx.textBaseline = "middle";
     for (let g = 0; g <= 5; g++) {
-      const p = minP + ((maxP - minP) / 5) * g, y = toY(p);
-      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke();
-      ctx.fillText(p.toFixed(1), w - pad.right + 6, y + 4);
+      const p = minP + (maxP - minP) * (g / 5), y = yOfP(p);
+      ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(w - padRight, y); ctx.stroke();
+      ctx.fillText(p.toFixed(2), w - padRight + 6, y);
     }
-
-    const showColorBars = document.getElementById("showColorBars").checked, showMa = document.getElementById("showMa").checked;
-    const showBand = document.getElementById("showBand").checked, showLabels = document.getElementById("showLabels").checked;
 
     if (showBand) {
-      ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "rgba(255, 255, 255, 0.25)"; ctx.lineWidth = 1;
+      ctx.beginPath();
+      let started = false;
+      for (let i = start; i < end; i++) {
+        const b = analyzed[i]; if (b.upper === null) continue;
+        const x = xOf(i), y = yOfP(b.upper);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      for (let i = end - 1; i >= start; i--) {
+        const b = analyzed[i]; if (b.lower === null) continue;
+        ctx.lineTo(xOf(i), yOfP(b.lower));
+      }
+      ctx.closePath(); ctx.fillStyle = "rgba(41, 98, 255, 0.08)"; ctx.fill();
+      ctx.strokeStyle = "rgba(41, 98, 255, 0.32)"; ctx.lineWidth = 1;
       ["upper", "lower"].forEach(key => {
-        ctx.beginPath(); let started = false;
-        visible.forEach((b, i) => { if (b[key] !== null) { const x = toX(i), y = toY(b[key]); if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y); } });
+        ctx.beginPath(); let s = false;
+        for (let i = start; i < end; i++) {
+          const b = analyzed[i]; if (b[key] === null) continue;
+          if (!s) { ctx.moveTo(xOf(i), yOfP(b[key])); s = true; } else ctx.lineTo(xOf(i), yOfP(b[key]));
+        }
         ctx.stroke();
       });
-      ctx.restore();
     }
 
-    const candleW = Math.max(1.5, Math.min(20, stepX * 0.65));
-    visible.forEach((b, i) => {
-      const globalIdx = start + i, x = toX(i), yOpen = toY(b.open), yClose = toY(b.close), yHigh = toY(b.high), yLow = toY(b.low);
-      let color = b.close >= b.open ? "#26a69a" : "#ef5350";
-      if (showColorBars && b.stage > 0) color = COLORS[b.stage];
-      if (maxV > 0) { const vh = (b.volume / maxV) * volH; ctx.fillStyle = b.volRatio >= 1.5 ? "rgba(38, 166, 154, 0.65)" : "rgba(120, 123, 134, 0.35)"; ctx.fillRect(x - candleW / 2, volTop + volH - vh, candleW, vh); }
-      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, yHigh); ctx.lineTo(x, yLow); ctx.stroke();
-      ctx.fillRect(x - candleW / 2, Math.min(yOpen, yClose), candleW, Math.max(1.5, Math.abs(yClose - yOpen)));
-      if (showLabels && globalIdx > 0 && b.stage > 0 && b.stage !== analyzed[globalIdx - 1].stage) {
-        const label = "S" + b.stage; ctx.font = "bold 10px sans-serif"; const tw = ctx.measureText(label).width + 8;
-        ctx.fillStyle = COLORS[b.stage]; ctx.fillRect(x - tw / 2, yHigh - 22, tw, 15);
-        ctx.fillStyle = b.stage === 1 ? "#111" : "#fff"; ctx.fillText(label, x - tw / 2 + 4, yHigh - 11);
+    for (let i = start; i < end; i++) {
+      const b = analyzed[i], x = xOf(i), isUp = b.close >= b.open;
+      const color = (showColorBars && b.stage) ? COLORS[b.stage] : (isUp ? "#26a69a" : "#ef5350");
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, yOfP(b.high)); ctx.lineTo(x, yOfP(b.low)); ctx.stroke();
+      const yO = yOfP(b.open), yC = yOfP(b.close);
+      ctx.fillRect(x - candleW / 2, Math.min(yO, yC), candleW, Math.max(1.5, Math.abs(yC - yO)));
+      if (showLabels && i > 0 && b.stage !== 0 && b.stage !== analyzed[i - 1].stage) {
+        const isTop = (b.stage === 3 || b.stage === 4);
+        ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = COLORS[b.stage];
+        ctx.fillText(`S${b.stage}`, x, isTop ? yOfP(b.high) - 10 : yOfP(b.low) + 12);
       }
-    });
+    }
 
     if (showMa) {
-      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.beginPath(); let started = false;
-      visible.forEach((b, i) => { if (b.ma !== null) { const x = toX(i), y = toY(b.ma); if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y); } });
-      ctx.stroke();
-    }
-
-    if (showRsPane && rsH > 20) {
-      ctx.strokeStyle = "rgba(54, 58, 69, 0.85)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad.left, rsTop - 4); ctx.lineTo(w - pad.right, rsTop - 4); ctx.stroke();
-      let minRs = 0, maxRs = 0, hasRs = false;
-      visible.forEach(b => { if (b.rs !== null) { hasRs = true; minRs = Math.min(minRs, b.rs); maxRs = Math.max(maxRs, b.rs); } });
-      const activeIdx = (hoverIdx >= start && hoverIdx < end) ? hoverIdx : (end - 1), activeItem = analyzed[activeIdx];
-      const rsLabelVal = (activeItem && activeItem.rs !== null) ? `${activeItem.rs > 0 ? "+" : ""}${activeItem.rs.toFixed(2)}%` : "N/A";
-      ctx.font = "11px ui-monospace, monospace"; ctx.fillStyle = "#787b86"; ctx.fillText("Mansfield RS (vs ^HSI · 52W): ", pad.left + 4, rsTop + 10);
-      ctx.fillStyle = (activeItem && activeItem.rs !== null) ? (activeItem.rs >= 0 ? "#26a69a" : "#ef5350") : "#787b86"; ctx.fillText(rsLabelVal, pad.left + 195, rsTop + 10);
-      if (hasRs) {
-        const rsPadTop = rsTop + 16, rsPlotH = Math.max(16, rsH - 20), span = Math.max(Math.abs(minRs), Math.abs(maxRs), 2);
-        minRs = Math.min(minRs - span * 0.12, -1); maxRs = Math.max(maxRs + span * 0.12, 1);
-        const toRsY = val => rsPadTop + ((maxRs - val) / (maxRs - minRs)) * rsPlotH, zeroY = toRsY(0);
-        ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "rgba(209, 212, 220, 0.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad.left, zeroY); ctx.lineTo(w - pad.right, zeroY); ctx.stroke(); ctx.restore();
-        ctx.fillStyle = "#787b86"; ctx.font = "10px ui-monospace, monospace";
-        ctx.fillText(`${maxRs > 0 ? "+" : ""}${maxRs.toFixed(0)}%`, w - pad.right + 6, rsPadTop + 6);
-        ctx.fillStyle = "#d1d4dc"; ctx.fillText("0%", w - pad.right + 6, zeroY + 3);
-        ctx.fillStyle = "#787b86"; ctx.fillText(`${minRs.toFixed(0)}%`, w - pad.right + 6, rsPadTop + rsPlotH + 2);
-        const rsPoints = []; visible.forEach((b, i) => { if (b.rs !== null) rsPoints.push({ x: toX(i), y: toRsY(b.rs) }); });
-        if (rsPoints.length > 1) {
-          const drawClippedRs = (clipY, clipH, strokeColor, fillColor) => {
-            ctx.save(); ctx.beginPath(); ctx.rect(pad.left, clipY, plotW, clipH); ctx.clip();
-            ctx.beginPath(); ctx.moveTo(rsPoints[0].x, zeroY); rsPoints.forEach(pt => ctx.lineTo(pt.x, pt.y)); ctx.lineTo(rsPoints[rsPoints.length - 1].x, zeroY); ctx.closePath(); ctx.fillStyle = fillColor; ctx.fill();
-            ctx.beginPath(); rsPoints.forEach((pt, idx) => { if (idx === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y); }); ctx.strokeStyle = strokeColor; ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore();
-          };
-          drawClippedRs(rsPadTop - 2, Math.max(0, zeroY - rsPadTop + 2), "#26a69a", "rgba(38, 166, 154, 0.22)");
-          drawClippedRs(zeroY, Math.max(0, rsPadTop + rsPlotH - zeroY + 2), "#ef5350", "rgba(239, 83, 80, 0.22)");
-        }
-        const localHover = hoverIdx - start;
-        if (localHover >= 0 && localHover < visible.length && visible[localHover].rs !== null) {
-          ctx.beginPath(); ctx.arc(toX(localHover), toRsY(visible[localHover].rs), 3.5, 0, Math.PI * 2);
-          ctx.fillStyle = visible[localHover].rs >= 0 ? "#26a69a" : "#ef5350"; ctx.fill(); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.stroke();
-        }
+      ctx.lineWidth = 2;
+      for (let i = start + 1; i < end; i++) {
+        const prev = analyzed[i - 1], curr = analyzed[i];
+        if (prev.ma === null || curr.ma === null) continue;
+        ctx.strokeStyle = curr.stage ? COLORS[curr.stage] : "#2962ff";
+        ctx.beginPath(); ctx.moveTo(xOf(i - 1), yOfP(prev.ma)); ctx.lineTo(xOf(i), yOfP(curr.ma)); ctx.stroke();
       }
     }
 
-    const localHover = hoverIdx - start;
-    if (localHover >= 0 && localHover < visible.length && !isDragging) {
-      const b = visible[localHover], x = toX(localHover), y = toY(b.close);
-      ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = "rgba(209, 212, 220, 0.45)"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, axisY); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke(); ctx.restore();
-      const isWeeklyView = (!isCustomCsv || document.getElementById("resampleWeekly").checked);
-      const friShort = isWeeklyView ? getWeekFridayLabel(b.date) : "";
-      const hoverDate = friShort ? `${b.date} (收${friShort})` : (b.date || "");
-      ctx.font = "11px ui-monospace, monospace"; const pillW = ctx.measureText(hoverDate).width + 14;
-      const pillX = Math.max(pad.left, Math.min(w - pad.right - pillW, x - pillW / 2));
-      ctx.fillStyle = "#2962ff"; ctx.fillRect(pillX, axisY + 2, pillW, 20);
-      ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.fillText(hoverDate, pillX + pillW / 2, axisY + 16); ctx.textAlign = "left";
+    if (showRsPane) {
+      ctx.fillStyle = "rgba(30, 34, 45, 0.45)"; ctx.fillRect(padLeft, rsTop, chartW, rsPaneH);
+      ctx.strokeStyle = "#363a45"; ctx.strokeRect(padLeft, rsTop, chartW, rsPaneH);
+      let minR = -5, maxR = 5;
+      visible.forEach(b => { if (b.rs !== null) { minR = Math.min(minR, b.rs); maxR = Math.max(maxR, b.rs); } });
+      const rPad = (maxR - minR) * 0.15; minR -= rPad; maxR += rPad;
+      const yOfR = (r) => rsTop + (1 - (r - minR) / (maxR - minR)) * rsPaneH;
+      const yZero = yOfR(0);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.3)"; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(padLeft, yZero); ctx.lineTo(w - padRight, yZero); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = "#787b86"; ctx.textAlign = "left"; ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText("0%", w - padRight + 6, yZero); ctx.fillText("Mansfield RS vs ^HSI", padLeft + 6, rsTop + 10);
+      ctx.lineWidth = 1.6;
+      for (let i = start + 1; i < end; i++) {
+        const prev = analyzed[i - 1], curr = analyzed[i];
+        if (prev.rs === null || curr.rs === null) continue;
+        ctx.strokeStyle = curr.rs >= 0 ? "#26a69a" : "#ef5350";
+        ctx.beginPath(); ctx.moveTo(xOf(i - 1), yOfR(prev.rs)); ctx.lineTo(xOf(i), yOfR(curr.rs)); ctx.stroke();
+      }
     }
-    updateDashboard(hoverIdx);
+
+    ctx.fillStyle = "#787b86"; ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const step = Math.max(1, Math.floor(visible.length / 7));
+    for (let i = start; i < end; i += step) {
+      const b = analyzed[i], fri = getWeekFridayLabel(b.date);
+      ctx.fillText(fri ? `${b.date.slice(0, 4)}-${fri}` : b.date, xOf(i), h - padBottom + 6);
+    }
+
+    const activeIdx = (hoverIdx >= start && hoverIdx < end) ? hoverIdx : (end - 1);
+    const activeBar = analyzed[activeIdx];
+    if (hoverIdx >= start && hoverIdx < end) {
+      const hx = xOf(hoverIdx);
+      ctx.strokeStyle = "rgba(180, 185, 200, 0.4)"; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(hx, padTop); ctx.lineTo(hx, h - padBottom); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (activeBar) {
+      const fri = getWeekFridayLabel(activeBar.date);
+      const dateDisp = fri ? `${activeBar.date} (週五 ${fri})` : activeBar.date;
+      document.getElementById("ohlcBar").innerHTML = `
+        <span>日期 <b>${dateDisp}</b></span><span>開 <b>${activeBar.open.toFixed(2)}</b></span>
+        <span>高 <b>${activeBar.high.toFixed(2)}</b></span><span>低 <b>${activeBar.low.toFixed(2)}</b></span>
+        <span>收 <b>${activeBar.close.toFixed(2)}</b></span><span>MA <b>${activeBar.ma !== null ? activeBar.ma.toFixed(2) : "-"}</b></span>
+      `;
+      updateDashboardPanel(activeIdx);
+    }
   }
 
+  function syncHoverFromMouseX(mx) {
+    const rect = canvas.getBoundingClientRect();
+    const padLeft = 14, padRight = 64;
+    const chartW = Math.max(10, rect.width - padLeft - padRight);
+    const span = viewEnd - viewStart;
+    if (span <= 0) return;
+    hoverIdx = Math.floor(viewStart + ((mx - padLeft) / chartW) * span);
+  }
+
+  canvas.addEventListener("mousemove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    lastMouseX = mx;
+    const padLeft = 14, padRight = 64;
+    const chartW = Math.max(10, rect.width - padLeft - padRight);
+    if (isDragging) {
+      const dx = mx - dragStartX;
+      const span = Math.min(analyzed.length, dragStartViewEnd - dragStartViewStart);
+      const barShift = -(dx / chartW) * span;
+      let ns = dragStartViewStart + barShift, ne = ns + span;
+      if (ns < 0) { ns = 0; ne = Math.min(analyzed.length, span); }
+      if (ne > analyzed.length) { ne = analyzed.length; ns = Math.max(0, ne - span); }
+      viewStart = ns; viewEnd = ne;
+      render();
+      return;
+    }
+    const prevHover = hoverIdx;
+    syncHoverFromMouseX(mx);
+    if (hoverIdx !== prevHover) render();
+  });
+
+  canvas.addEventListener("mousedown", (e) => {
+    isDragging = true;
+    dragStartX = e.clientX - canvas.getBoundingClientRect().left;
+    dragStartViewStart = viewStart; dragStartViewEnd = viewEnd;
+    canvas.classList.add("dragging");
+  });
+
+  window.addEventListener("mouseup", () => { if (isDragging) { isDragging = false; canvas.classList.remove("dragging"); } });
+  canvas.addEventListener("mouseleave", () => { hoverIdx = -1; lastMouseX = null; render(); });
+
   canvas.addEventListener("wheel", (e) => {
-    e.preventDefault(); if (!analyzed.length) return;
-    const rect = canvas.getBoundingClientRect(), plotW = rect.width - 14 - 60, ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - 14) / plotW));
-    const currentCount = viewEnd - viewStart, zoomFactor = e.deltaY < 0 ? 0.84 : 1.18, minBars = Math.min(MIN_VISIBLE_BARS, analyzed.length);
-    const newCount = Math.max(minBars, Math.min(analyzed.length, Math.round(currentCount * zoomFactor)));
-    const anchorIdx = viewStart + ratio * currentCount;
-    let newStart = Math.max(0, Math.min(analyzed.length - newCount, Math.round(anchorIdx - ratio * newCount)));
-    viewStart = newStart; viewEnd = newStart + newCount;
-    hoverIdx = Math.max(viewStart, Math.min(viewEnd - 1, viewStart + Math.floor(ratio * newCount)));
+    e.preventDefault();
+    if (!analyzed.length) return;
+    const span = viewEnd - viewStart;
+    const zoomFactor = e.deltaY > 0 ? 1.15 : 0.87;
+    const newSpan = Math.max(MIN_VISIBLE_BARS, Math.min(analyzed.length, span * zoomFactor));
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    lastMouseX = mx;
+    const ratio = Math.max(0, Math.min(1, (mx - 14) / Math.max(10, rect.width - 78)));
+    const anchor = viewStart + span * ratio;
+    viewStart = Math.max(0, anchor - newSpan * ratio);
+    viewEnd = Math.min(analyzed.length, viewStart + newSpan);
+    if (viewEnd - viewStart < newSpan) viewStart = Math.max(0, viewEnd - newSpan);
+    syncHoverFromMouseX(mx);
     render();
   }, { passive: false });
 
-  canvas.addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || !analyzed.length) return;
-    isDragging = true; dragStartX = e.clientX; dragStartViewStart = viewStart; dragStartViewEnd = viewEnd; canvas.classList.add("dragging");
-  });
-  window.addEventListener("mousemove", (e) => {
-    if (!isDragging) return;
-    const rect = canvas.getBoundingClientRect(), plotW = Math.max(1, rect.width - 14 - 60), count = dragStartViewEnd - dragStartViewStart;
-    let newStart = Math.max(0, Math.min(analyzed.length - count, dragStartViewStart + Math.round((-(e.clientX - dragStartX) / plotW) * count)));
-    viewStart = newStart; viewEnd = newStart + count; render();
-  });
-  window.addEventListener("mouseup", () => { if (!isDragging) return; isDragging = false; canvas.classList.remove("dragging"); render(); });
   canvas.addEventListener("dblclick", resetZoom);
-  canvas.addEventListener("mousemove", (e) => {
-    if (isDragging || !analyzed.length) return;
-    const rect = canvas.getBoundingClientRect(), plotW = rect.width - 14 - 60, visibleCount = viewEnd - viewStart;
-    const localIdx = Math.floor(((e.clientX - rect.left - 14) / plotW) * visibleCount);
-    hoverIdx = (localIdx >= 0 && localIdx < visibleCount) ? (viewStart + localIdx) : -1;
-    render();
-  });
-  canvas.addEventListener("mouseleave", () => { if (!isDragging) { hoverIdx = -1; render(); } });
 
-  document.getElementById("btnSearchTicker").addEventListener("click", handleSearchTicker);
-  document.getElementById("tickerSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") handleSearchTicker(); });
-  document.getElementById("stockSelect").addEventListener("change", (e) => selectStock(e.target.value));
-  document.getElementById("btnResetZoom").addEventListener("click", resetZoom);
-  document.getElementById("btnRegen").addEventListener("click", () => { isRealData = false; generateMockAll(); populateSelect(); selectStock(currentCode); });
-  document.getElementById("btnReset").addEventListener("click", () => {
-    ["resampleWeekly", "showColorBars", "showMa", "showBand", "showLabels", "showRsPane", "showPanel"].forEach(id => { document.getElementById(id).checked = true; });
-    if (!isCustomCsv) selectStock(currentCode); else runAnalysis(true);
-  });
-  document.querySelectorAll(".filter-btn").forEach(btn => {
-    btn.addEventListener("click", () => { document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active")); btn.classList.add("active"); stageFilter = btn.dataset.stage; renderOverviewTable(); });
-  });
-  document.getElementById("btnToggleOverview").addEventListener("click", (e) => {
-    const isCollapsed = document.getElementById("overviewPanel").classList.toggle("collapsed");
-    e.target.textContent = isCollapsed ? "展開 ▼" : "收合 ▲"; render();
-  });
-
-  const csvInput = document.getElementById("csvFileInput");
-  document.getElementById("btnImportCsv").addEventListener("click", () => csvInput.click());
-  csvInput.addEventListener("change", (e) => { if (e.target.files.length) handleCsvFile(e.target.files[0]); e.target.value = ""; });
-  ["dragenter", "dragover"].forEach(evt => wrap.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropOverlay.classList.add("active"); }));
-  ["dragleave", "drop"].forEach(evt => wrap.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropOverlay.classList.remove("active"); }));
-  wrap.addEventListener("drop", (e) => { if (e.dataTransfer.files[0]) handleCsvFile(e.dataTransfer.files[0]); });
-
-  ["maType", "maLength", "bandPct", "resampleWeekly", "showColorBars", "showMa", "showBand", "showLabels", "showRsPane", "showPanel"].forEach(id => {
-    document.getElementById(id).addEventListener("input", () => runAnalysis(false));
-  });
-  window.addEventListener("resize", render);
-
-  (function enableDashboardDrag() {
-    const dash = document.getElementById("tvDashboard");
-    const header = document.getElementById("dashHeader");
-    const parent = document.getElementById("chartWrap");
-    if (!dash || !header || !parent) return;
-
+  (function initPanelDrag() {
+    const panel = document.getElementById("tvDashboard"), header = document.getElementById("dashHeader");
     let dragging = false, offsetX = 0, offsetY = 0;
-
     header.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
       dragging = true;
-      const rect = dash.getBoundingClientRect();
-      const pRect = parent.getBoundingClientRect();
-      offsetX = e.clientX - rect.left;
-      offsetY = e.clientY - rect.top;
-      dash.style.right = "auto";
-      dash.style.left = (rect.left - pRect.left) + "px";
-      dash.style.top = (rect.top - pRect.top) + "px";
+      const pRect = panel.getBoundingClientRect();
+      offsetX = e.clientX - pRect.left; offsetY = e.clientY - pRect.top;
+      e.stopPropagation();
     });
-
     window.addEventListener("mousemove", (e) => {
       if (!dragging) return;
-      const pRect = parent.getBoundingClientRect();
-      const dRect = dash.getBoundingClientRect();
-      let newLeft = e.clientX - pRect.left - offsetX;
-      let newTop = e.clientY - pRect.top - offsetY;
-      newLeft = Math.max(0, Math.min(pRect.width - dRect.width, newLeft));
-      newTop = Math.max(0, Math.min(pRect.height - dRect.height, newTop));
-      dash.style.left = newLeft + "px";
-      dash.style.top = newTop + "px";
+      const wRect = wrap.getBoundingClientRect();
+      const left = Math.max(0, Math.min(wRect.width - panel.offsetWidth, e.clientX - wRect.left - offsetX));
+      const top = Math.max(0, Math.min(wRect.height - panel.offsetHeight, e.clientY - wRect.top - offsetY));
+      panel.style.right = "auto"; panel.style.left = `${left}px`; panel.style.top = `${top}px`;
     });
-
-    window.addEventListener("mouseup", () => {
-      dragging = false;
-    });
+    window.addEventListener("mouseup", () => { dragging = false; });
   })();
 
-  async function initApp() {
+  document.getElementById("btnImportCsv").addEventListener("click", () => document.getElementById("csvFileInput").click());
+  document.getElementById("csvFileInput").addEventListener("change", (e) => handleCsvFile(e.target.files[0]));
+  wrap.addEventListener("dragover", (e) => { e.preventDefault(); dropOverlay.classList.add("active"); });
+  wrap.addEventListener("dragleave", () => dropOverlay.classList.remove("active"));
+  wrap.addEventListener("drop", (e) => {
+    e.preventDefault(); dropOverlay.classList.remove("active");
+    if (e.dataTransfer.files.length) handleCsvFile(e.dataTransfer.files[0]);
+  });
+
+  ["maType", "maLength", "bandPct", "resampleWeekly", "showColorBars", "showMa", "showBand", "showLabels", "showRsPane", "showPanel"]
+    .forEach(id => document.getElementById(id).addEventListener("input", () => runAnalysis(false)));
+
+  document.getElementById("stockSelect").addEventListener("change", (e) => selectStock(e.target.value));
+  document.getElementById("btnSearchTicker").addEventListener("click", handleSearchTicker);
+  document.getElementById("tickerSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") handleSearchTicker(); });
+  document.getElementById("btnResetZoom").addEventListener("click", resetZoom);
+  document.getElementById("btnRegen").addEventListener("click", () => {
+    isRealData = false; generateMockAll(); populateSelect(); selectStock(currentCode);
+  });
+  document.getElementById("btnReset").addEventListener("click", () => selectStock(currentCode));
+
+  document.querySelectorAll(".filter-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active"); stageFilter = btn.dataset.stage; renderOverviewTable();
+    });
+  });
+
+  document.getElementById("btnToggleOverview").addEventListener("click", (e) => {
+    const panel = document.getElementById("overviewPanel");
+    panel.classList.toggle("collapsed");
+    e.target.textContent = panel.classList.contains("collapsed") ? "展開 ▼" : "收合 ▲";
+    setTimeout(render, 50);
+  });
+
+  window.addEventListener("resize", () => { resetDashboardPosition(); render(); });
+
+  async function init() {
     try {
-      const res = await fetch(`./data/hk_weekly.json?t=${Date.now()}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (json.stocks && Object.keys(json.stocks).length > 0) {
-          stockDataMap = json.stocks;
-          benchmarkCloses = (json.benchmark && json.benchmark.closes) ? json.benchmark.closes : {};
-          if (json.meta) {
-            Object.entries(json.meta).forEach(([code, info]) => {
-              STOCK_PRESETS[code] = { ...getPreset(code), ...info };
-            });
-          }
+      const resp = await fetch("./data/stocks.json", { cache: "no-store" });
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json && json.stocks && Object.keys(json.stocks).length) {
+          stockDataMap = json.stocks; benchmarkCloses = json.benchmark || {};
+          lastUpdatedText = json.updated_at || new Date().toLocaleDateString("zh-HK");
           isRealData = true;
-          lastUpdatedText = json.updated_at || "";
+          const firstKey = Object.keys(stockDataMap)[0];
+          currentCode = stockDataMap["0700.HK"] ? "0700.HK" : firstKey;
+          populateSelect(); selectStock(currentCode); return;
         }
       }
-    } catch (err) {
-      console.warn("未偵測到真實數據檔，切換為模擬模式：", err);
-    }
-
-    if (!isRealData) generateMockAll();
-    const firstCode = stockDataMap["0700.HK"] ? "0700.HK" : Object.keys(stockDataMap)[0];
-    currentCode = firstCode;
-    populateSelect();
-    selectStock(firstCode);
+    } catch (_) {}
+    generateMockAll(); populateSelect(); selectStock(currentCode);
   }
 
-  initApp();
+  init();
 </script>
 </body>
 </html>
